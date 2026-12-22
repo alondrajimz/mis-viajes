@@ -52,6 +52,22 @@ const save = () => {
   navigator.storage?.persist?.().catch(() => {}); map?.redraw(); count(); return ok
 }
 const went = () => db.trips.filter(t => !t.plan), plans = () => db.trips.filter(t => t.plan).sort((a, b) => (key(a) || 1e9) - (key(b) || 1e9))
+// Viaje compartido: el mismo viaje (mismo id) está en cada perfil que fue, y se guarda en todos a la vez.
+const dbOf = id => id === prof.cur ? db : clean(get(keyOf(id))) || blank()
+const whoOf = t => state().who[t.id] || [prof.cur]
+function putTrip(t, ids, id = t.id) { // t = null lo quita de los perfiles que no estén en ids
+  const next = [], back = []
+  for (const p of prof.list) {
+    const d = dbOf(p.id), had = d.trips.some(x => x.id === id), want = ids.includes(p.id)
+    if (had || want) next.push([p.id, { ...d, trips: want ? t ? [...d.trips.filter(x => x.id !== id), t] : d.trips : d.trips.filter(x => x.id !== id) }])
+  }
+  try { for (const [k, d] of next) { back.push([keyOf(k), localStorage.getItem(keyOf(k))]); localStorage.setItem(keyOf(k), JSON.stringify(d)) } } catch {
+    for (const [k, v] of back) try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch {}
+    toast('No se pudo guardar en este teléfono. Revisa el espacio disponible.'); return false
+  }
+  const mineNow = next.find(([k]) => k === prof.cur); if (mineNow) db = mineNow[1]
+  return save()
+}
 const place = id => map.R[id] || map.C[id]
 const isC = p => !!p.regs, cc = p => isC(p) ? p.id : p.c
 // Un país de una sola región se trata como país completo.
@@ -64,7 +80,8 @@ function state() {
   for (const t of went()) for (const p of t.places) { hit(p.id); if (p.x != null && !seen.has(p.n + p.id)) { seen.add(p.n + p.id); towns.push(p) } }
   for (const c in db.full) if (map.C[c]) countries[c] = 2
   for (const c in countries) { const rs = map.C[c].regs; if (rs.length === 1 || rs.every(r => regions[r.id])) countries[c] = 2 }
-  return memo = { regions, countries, towns, goal: GOAL, home: db.home, plans: plans().flatMap(t => t.places) }
+  const who = {}; for (const p of prof.list) for (const t of dbOf(p.id).trips) (who[t.id] ??= []).push(p.id)
+  return memo = { who, regions, countries, towns, goal: GOAL, home: db.home, plans: plans().flatMap(t => t.places) }
 }
 const nReg = c => { const s = state(); return db.full[c] ? map.C[c].regs.length : map.C[c].regs.filter(r => s.regions[r.id]).length }
 const key = t => (t.y || 0) * 10000 + (t.m || 0) * 100 + (t.d || 0)
@@ -112,7 +129,7 @@ function wait(t) {
   if (n > 0) return n === 1 ? 'Falta 1 día' : `Faltan ${n.toLocaleString('es-MX')} días`
   return n === 0 ? 'Es hoy' : t.d2 && utc(t.y2, t.m2, t.d2) >= now ? 'En curso' : '¿Ya fuiste?'
 }
-const visited = t => { const old = db.trips; db.trips = old.map(x => x.id === t.id ? { ...x, plan: false } : x); if (!save()) { db.trips = old; memo = null; return } toast('¡Listo! Ya cuenta en tu mapa.'); after(place(t.places[0]?.id)) }
+const visited = t => { if (!putTrip({ ...t, plan: false }, whoOf(t))) return; toast('¡Listo! Ya cuenta en tu mapa.'); after(place(t.places[0]?.id)) }
 
 // ---------- Fotos ----------
 const albumUrl = s => { const m = (s || '').match(/https:\/\/[^\s<>"]+/); try { const u = new URL(m[0]); return /(^|\.)icloud\.com$/.test(u.hostname) ? u.href : null } catch { return null } }
@@ -127,7 +144,7 @@ const have = new Set(), thumbs = new Map()
 const pdb = (mode, run) => new Promise((ok, no) => { const o = indexedDB.open('viajes-fotos', 1); o.onupgradeneeded = () => o.result.createObjectStore('f'); o.onerror = () => no(o.error); o.onsuccess = () => { const t = o.result.transaction('f', mode), q = run(t.objectStore('f')); t.oncomplete = () => { o.result.close(); ok(q?.result) }; t.onabort = () => { o.result.close(); no(t.error) } } })
 const getPic = id => pdb('readonly', o => o.get(id))
 const url = buf => URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }))
-const dropPics = ids => { if (!ids?.length) return; for (const id of ids) { have.delete(id); const u = thumbs.get(id); if (u) URL.revokeObjectURL(u); thumbs.delete(id) } pdb('readwrite', o => { for (const id of ids) o.delete(id) }).catch(() => {}) }
+const dropPics = ids => { const used = new Set(prof.list.flatMap(p => dbOf(p.id).trips.flatMap(t => t.photos || []))); ids = (ids || []).filter(id => !used.has(id)); if (!ids.length) return; for (const id of ids) { have.delete(id); const u = thumbs.get(id); if (u) URL.revokeObjectURL(u); thumbs.delete(id) } pdb('readwrite', o => { for (const id of ids) o.delete(id) }).catch(() => {}) }
 const pics = t => (t.photos || []).filter(id => have.has(id))
 async function addPic(file) {
   const src = URL.createObjectURL(file), im = new Image()
@@ -179,6 +196,7 @@ function albumForm(p) {
 const tripCard = t => h('article', { className: 'trip' },
   h('div', { className: 'top' }, h('div', { className: 'cal', style: tint(t.places[0]?.id), 'aria-hidden': 'true' }, t.m ? [MES[t.m - 1].slice(0, 3), h('b', {}, t.d || String(t.y).slice(2).padStart(3, '’'))] : t.y || icon('bag')), h('div', {}, t.plan && wait(t) && h('div', { className: 'soon' }, wait(t)), h('h3', {}, title(t)),
   h('div', { className: 'soft' }, [when(t), daysOf(t) > 0 && pl(daysOf(t), 'día', 'días'), t.title && names(t).join(', ')].filter(Boolean).join(' · ')))),
+  whoOf(t).length > 1 && h('div', { className: 'with' }, prof.list.filter(p => p.id !== prof.cur && whoOf(t).includes(p.id)).map(face), h('span', { className: 'soft' }, `Con ${join(prof.list.filter(p => p.id !== prof.cur && whoOf(t).includes(p.id)).map(nameOf))}`)),
   t.text && h('p', {}, t.text), strip(t),
   h('div', { className: 'acts' }, albumLink(t.album, 'Ver álbum') || (albumName(t.album) && toApp(albumName(t.album), 'Buscar álbum', '')), t.plan && !future(t) && h('button', { className: 'link', onclick: () => visited(t) }, 'Ya fui'), h('button', { className: 'link', onclick: () => edit(t) }, 'Editar')))
 function open(p, fly) {
@@ -224,6 +242,8 @@ function edit(trip, at, draft, plan) {
   const t = structuredClone(draft || trip || { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '', places: at ? [{ id: at.id }] : [], text: '', album: '', plan: !!plan })
   if (t.days && t.d && !t.y2) { const e = new Date(Date.UTC(t.y, t.m - 1, t.d + +t.days - 1)); t.y2 = e.getUTCFullYear(); t.m2 = e.getUTCMonth() + 1; t.d2 = e.getUTCDate() }
   t.photos ??= []
+  const had = db.trips.some(x => x.id === t.id) ? whoOf(t) : [prof.cur]
+  t.who = (t.who || had).filter(id => prof.list.some(p => p.id === id))
   const first = JSON.stringify(t), exists = db.trips.some(x => x.id === t.id), dlg = $('ed')
   const keep = () => { try { localStorage.setItem(DRAFT, JSON.stringify(t)) } catch {} }
   const inp = (k, p) => h('input', { id: 'e-' + k, value: t[k] || '', oninput: e => { t[k] = e.target.value; keep() }, ...p })
@@ -258,6 +278,8 @@ function edit(trip, at, draft, plan) {
     whereL.textContent = t.plan ? '¿A dónde vas?' : '¿A dónde fuiste?'; textL.textContent = t.plan ? 'Planes y notas' : 'Diario'
     if ($('e-text')) $('e-text').placeholder = t.plan ? 'Vuelos, hotel, qué quieres conocer…' : 'Qué hiciste, con quién fuiste, qué comiste, qué quieres recordar…'
   }
+  const crew = h('div', { className: 'crew' }), paintCrew = () => crew.replaceChildren(...prof.list.map(p => h('button', { type: 'button', 'aria-pressed': String(t.who.includes(p.id)), onclick: () => { t.who = t.who.includes(p.id) ? t.who.filter(x => x !== p.id) : [...t.who, p.id]; keep(); paintCrew() } }, face(p), nameOf(p), t.who.includes(p.id) && icon('ok'))))
+  paintCrew()
   let busy = false
   const mine = new Set(t.photos) // todo lo que pasó por el editor, para no dejar copias sueltas
   const pgrid = h('div', { className: 'pgrid' }), pmsg = h('p', { className: 'soft', role: 'status' }), pin = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'e-pics', onchange: async () => {
@@ -272,6 +294,7 @@ function edit(trip, at, draft, plan) {
   const paintP = () => pgrid.replaceChildren(...pics(t).map((id, n) => h('button', { type: 'button', 'aria-label': `Quitar foto ${n + 1}`, onclick: () => { t.photos = t.photos.filter(x => x !== id); keep(); paintP() } }, thumb(id), h('i', {}, icon('x')))))
   const done = () => { localStorage.removeItem(DRAFT); dlg.oncancel = null; dlg.close(); dlg.replaceChildren() }
   const cancel = () => { if (busy) return; if ((!draft && JSON.stringify(t) === first) || confirm('¿Descartar los cambios de este viaje?')) { dropPics([...mine].filter(id => !(db.trips.find(x => x.id === t.id)?.photos || []).includes(id))); done() } }
+  const remove = (ids, ask) => { if (busy || !confirm(ask) || !putTrip(null, ids, t.id)) return; dropPics([...mine]); done(); toast('Viaje borrado'); after(cur) }
   const yr = new Date().getFullYear()
   dlg.replaceChildren(h('form', { noValidate: true, onsubmit: e => {
     e.preventDefault(); if (busy) return; const bad = (m, id) => { er.textContent = m; $(id)?.focus() }
@@ -290,21 +313,23 @@ function edit(trip, at, draft, plan) {
     if (days) delete t.days
     if (t.album?.trim()) { const u = albumOk(t.album); if (!u) return bad('El enlace del álbum debe ser de icloud.com y empezar con https://', 'e-album'); t.album = u }
     t.title = (t.title || '').trim()
+    if (!t.who.length) return bad('Elige al menos un perfil.', 'e-pq')
     const auto = !t.plan && future(t); if (auto) t.plan = true
-    const old = db.trips; db.trips = [...old.filter(x => x.id !== t.id), t]
-    if (!save()) { db.trips = old; memo = null; return }
+    const { who, ...trip2 } = t; if (!putTrip(trip2, who)) return
     dropPics([...mine].filter(id => !t.photos.includes(id)))
-    done(); toast(auto ? 'La salida es en el futuro: quedó en Próximos viajes.' : t.plan ? 'Próximo viaje guardado' : 'Viaje guardado'); after(place(t.places[0].id))
+    done(); toast(auto ? 'La salida es en el futuro: quedó en Próximos viajes.' : t.plan ? 'Próximo viaje guardado' : 'Viaje guardado'); after(who.includes(prof.cur) ? place(t.places[0].id) : null)
   } },
     h('div', { className: 'head' }, h('h1', {}, exists ? 'Editar viaje' : 'Nuevo viaje'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: cancel }, icon('x'))),
     seg, h('div', { className: 'field' }, whereL, chips, pq, ul),
+    prof.list.length > 1 && h('div', { className: 'field', role: 'group', 'aria-label': 'Quiénes van' }, h('span', { className: 'lab' }, 'Perfiles en este viaje'), crew, h('p', { className: 'soft' }, 'El viaje aparece en cada perfil elegido, con el mismo diario y las mismas fotos. Si alguien lo edita, cambia para todos.')),
     dates('', 'Salida'), dates('2', 'Regreso', 'Si no recuerdas el día o el mes, déjalos vacíos.'),
     f('title', 'Nombre del viaje', inp('title', { placeholder: 'Opcional', maxLength: 80 })),
     h('div', { className: 'field' }, textL, h('textarea', { id: 'e-text', value: t.text || '', oninput: e => { t.text = e.target.value; keep() } })),
     h('div', { className: 'field' }, h('span', { className: 'lab' }, 'Fotos'), pgrid, pin, h('button', { type: 'button', className: 'btn', onclick: () => { if (!busy) pin.click() } }, 'Elegir de mi galería'), pmsg, h('p', { className: 'soft' }, 'Se guarda una copia privada en este teléfono. No se publica ni se comparte.')),
     f('album', 'Álbum en Fotos', inp('album', { placeholder: 'Nombre del álbum' }), 'Opcional. Escribe el nombre de tu álbum privado, o pega un enlace de iCloud si ya lo compartes.'),
     er, h('button', { className: 'btn main' }, 'Guardar viaje'),
-    exists && h('button', { type: 'button', className: 'btn', onclick: () => { if (!confirm(`¿Borrar “${title(t)}”? No se puede deshacer.`)) return; const old = db.trips; db.trips = old.filter(x => x.id !== t.id); if (!save()) { db.trips = old; memo = null; return } dropPics([...mine]); done(); toast('Viaje borrado'); after(cur) } }, 'Borrar viaje')))
+    exists && had.length > 1 && h('button', { type: 'button', className: 'btn', onclick: () => remove(had.filter(id => id !== prof.cur), `¿Quitar “${title(t)}” solo del perfil de ${nameOf(me())}? Los demás lo conservan.`) }, 'Quitar solo de mi perfil'),
+    exists && h('button', { type: 'button', className: 'btn', onclick: () => remove([], `¿Borrar “${title(t)}”${had.length > 1 ? ' de todos los perfiles' : ''}? No se puede deshacer.`) }, had.length > 1 ? 'Borrar para todos' : 'Borrar viaje')))
   paintSeg(); paint(); paintP(); dlg.oncancel = e => { e.preventDefault(); cancel() }; dlg.showModal(); dlg.scrollTop = 0; if (at) document.activeElement?.blur?.()
 }
 const after = p => { if (view === 'mapa') p ? open(p, 1) : shut(); else show(view) }
@@ -460,7 +485,7 @@ function profile(p, first) {
       if (!confirm(`¿Borrar el perfil de ${nameOf(p)} con ${pl(d.trips.length, 'viaje', 'viajes')}? No se puede deshacer.`)) return
       const old = structuredClone(prof); prof.list = prof.list.filter(q => q.id !== p.id); if (prof.cur === p.id) prof.cur = prof.list[0].id
       if (!saveProf()) { prof = old; return }
-      localStorage.removeItem(keyOf(p.id)); dropPics(d.trips.flatMap(t => t.photos || [])); mirror(); db = load(); swap(); if (view !== 'mapa') show(view); people()
+      localStorage.removeItem(keyOf(p.id)); db = load(); dropPics(d.trips.flatMap(t => t.photos || [])); mirror(); swap(); if (view !== 'mapa') show(view); people()
     } }, 'Borrar perfil')), back)
 }
 let tt; function toast(m) { $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('toast').textContent = '', 4500) }
