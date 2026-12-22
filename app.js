@@ -21,10 +21,30 @@ const clean = o => {
   return { trips: o.trips.filter(t => t && t.id && Array.isArray(t.places)), marks: obj(o.marks), full: obj(o.full), albums: obj(o.albums) }
 }
 const get = k => { try { return JSON.parse(localStorage.getItem(k)) } catch { return null } }
-let db = clean(get(KEY)) || blank(), map, cities = null, cur = null, view = 'mapa', memo = null
+// Perfiles: cada uno tiene su propia clave. 'yo' conserva la clave original.
+const PK = 'viajes.perfiles', BK = 'viajes.copia', TONES = ['#0a84ff', '#7d5ce6', '#c25ad6', '#f08c00', '#16a673', '#12a5bf']
+const keyOf = id => id === 'yo' ? KEY : `${KEY}.${id}`
+const okProf = o => {
+  const list = (Array.isArray(o?.list) ? o.list : []).filter(p => p && /^[a-z0-9]+$/.test(p.id)).map(p => ({ id: p.id, name: String(p.name || '').slice(0, 30), color: TONES.includes(p.color) ? p.color : TONES[0] }))
+  return list.length ? { cur: list.some(p => p.id === o.cur) ? o.cur : list[0].id, list } : { cur: 'yo', list: [{ id: 'yo', name: '', color: TONES[0] }] }
+}
+let prof = okProf(get(PK))
+const me = () => prof.list.find(p => p.id === prof.cur)
+const load = () => clean(get(keyOf(prof.cur))) || blank()
+// Segunda copia automática en IndexedDB, por si iOS vacía localStorage.
+const idb = (mode, run) => new Promise((ok, no) => { const o = indexedDB.open('viajes', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => no(o.error); o.onsuccess = () => { const t = o.result.transaction('kv', mode), q = run(t.objectStore('kv')); t.oncomplete = () => { o.result.close(); ok(q.result) }; t.onabort = () => { o.result.close(); no(t.error) } } })
+const mirror = () => { try { const all = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('viajes.') && k !== DRAFT) all[k] = localStorage.getItem(k) } idb('readwrite', o => o.put(all, 'todo')).catch(() => {}) } catch {} }
+async function recover() {
+  if (localStorage.getItem(PK) || localStorage.getItem(KEY)) return
+  const all = await Promise.race([idb('readonly', o => o.get('todo')), new Promise(r => setTimeout(r, 1500))])
+  if (!all) return
+  for (const k in all) localStorage.setItem(k, all[k])
+  prof = okProf(get(PK)); db = load(); memo = null
+}
+let db = load(), map, cities = null, cur = null, view = 'mapa', memo = null
 const save = () => {
   memo = null; let ok = true
-  try { localStorage.setItem(KEY, JSON.stringify(db)) } catch { ok = false; toast('No se pudo guardar en este teléfono. Revisa el espacio disponible.') }
+  try { localStorage.setItem(keyOf(prof.cur), JSON.stringify(db)); mirror() } catch { ok = false; toast('No se pudo guardar en este teléfono. Revisa el espacio disponible.') }
   navigator.storage?.persist?.().catch(() => {}); map?.redraw(); count(); return ok
 }
 const place = id => map.R[id] || map.C[id]
@@ -222,7 +242,7 @@ function show(v) {
 }
 const empty = m => h('div', { className: 'empty' }, h('p', {}, m), h('button', { className: 'btn main', onclick: () => edit() }, 'Agregar mi primer viaje'))
 function diary() {
-  const out = [h('h1', {}, 'Diario')]; let y
+  const out = [top('Diario')]; let y
   if (!db.trips.length) out.push(empty('Aquí van tus viajes, del más reciente al más antiguo, con lo que quieras recordar de cada uno.'))
   for (const t of sorted(db.trips)) { const n = t.y || 'Sin fecha'; if (n !== y) out.push(h('h2', { className: 'year' }, n)); y = n; out.push(tripCard(t)) }
   $('v-diario').replaceChildren(...out)
@@ -230,26 +250,90 @@ function diary() {
 function places() {
   const s = state(), cs = Object.keys(s.countries).map(c => map.C[c]).sort((a, b) => nReg(b.id) - nReg(a.id) || a.n.localeCompare(b.n, 'es'))
   const num = (n, a, b, i, c) => h('div', { style: '--c:' + c }, h('i', {}, icon(i)), h('b', {}, n), n === 1 ? a : b), regs = cs.filter(c => c.regs.length > 1).reduce((a, c) => a + nReg(c.id), 0)
+  const stamp = +get(BK), last = stamp ? new Date(stamp) : null
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: restore })
-  $('v-lugares').replaceChildren(h('h1', {}, 'Lugares'),
+  $('v-lugares').replaceChildren(top('Lugares'),
     h('div', { className: 'nums' }, num(cs.length, 'país', 'países', 'globe', '#0a84ff'), num(regs, 'estado', 'estados', 'pin', '#16a673'), num(db.trips.length, 'viaje', 'viajes', 'bag', '#f08c00')),
     cs.length ? h('div', { className: 'list' }, cs.map(c => { const all = c.regs.length, n = s.countries[c.id] === 2 ? all : nReg(c.id); return h('button', { className: 'pais', style: tint(c.id), onclick: () => open(c, 1) }, h('span', {}, h('b', {}, c.n), h('span', { className: 'soft' }, all === 1 || n === all ? 'Completo' : `${n} de ${all} ${div(c.id)}`)), h('span', { className: 'bar' }, h('i', { style: `width:${n / all * 100}%` }))) })) : empty('Todavía no hay lugares. Toca uno en el mapa o agrega un viaje.'),
-    h('div', { className: 'back' }, h('h3', {}, 'Respaldo'), h('p', {}, 'Tus viajes se guardan solo en este teléfono. Guarda una copia de vez en cuando, por ejemplo en iCloud Drive.'),
+    h('div', { className: 'back' }, h('h3', {}, 'Respaldo'), h('p', {}, `Los viajes se guardan solos en este teléfono. Guarda también una copia en iCloud Drive: es lo que te permite recuperarlos si cambias de teléfono o borras la app. Incluye todos los perfiles.`), h('p', {}, last ? `Última copia: ${fecha(last.getFullYear(), last.getMonth() + 1, last.getDate())}.` : 'Todavía no has guardado ninguna copia.'),
       h('div', { className: 'two' }, h('button', { className: 'btn', onclick: backup }, 'Guardar copia'), h('button', { className: 'btn', onclick: () => file.click() }, 'Recuperar copia')), file),
     h('p', { className: 'soft', style: 'margin-top:20px' }, 'Mapa: Natural Earth. Ciudades: GeoNames (CC BY 4.0).'))
 }
 async function backup() {
   const d = new Date(), name = `mis-viajes-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, 0)}-${String(d.getDate()).padStart(2, 0)}.json`
-  const f = new File([JSON.stringify(db, null, 1)], name, { type: 'application/json' })
-  try { if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return await navigator.share({ files: [f] }) } catch (e) { if (e.name === 'AbortError') return }
-  const a = h('a', { href: URL.createObjectURL(f), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3)
+  const f = new File([JSON.stringify({ perfiles: prof, datos: Object.fromEntries(prof.list.map(p => [p.id, clean(get(keyOf(p.id))) || blank()])) }, null, 1)], name, { type: 'application/json' })
+  const did = () => { try { localStorage.setItem(BK, String(Date.now())) } catch {} mirror(); if (view === 'lugares') places() }
+  try { if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) { await navigator.share({ files: [f] }); return did() } } catch (e) { if (e.name === 'AbortError') return }
+  const a = h('a', { href: URL.createObjectURL(f), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3); did()
 }
 async function restore(e) {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return
-  let n = null; try { n = clean(JSON.parse(await f.text())) } catch {}
-  if (!n) return toast('Ese archivo no es una copia de Mis viajes.')
-  if ((db.trips.length || Object.keys(db.marks).length || Object.keys(db.full).length) && !confirm(`La copia tiene ${pl(n.trips.length, 'viaje', 'viajes')}. ¿Reemplazar lo que hay en este teléfono?`)) return
-  const old = db; db = n; if (!save()) { db = old; memo = null; return } toast('Copia recuperada'); show('lugares')
+  let o = null; try { o = JSON.parse(await f.text()) } catch {}
+  const old = clean(o), has = d => d.trips.length || Object.keys(d.marks).length || Object.keys(d.full).length
+  if (old) { // copia de antes de los perfiles: entra en el perfil abierto
+    if (has(db) && !confirm(`La copia tiene ${pl(old.trips.length, 'viaje', 'viajes')}. ¿Reemplazar lo que hay en el perfil de ${nameOf(me())}?`)) return
+    const prev = db; db = old; if (!save()) { db = prev; memo = null; return }
+    toast('Copia recuperada'); return show('lugares')
+  }
+  if (!o?.datos || !Array.isArray(o.perfiles?.list) || !o.perfiles.list.length) return toast('Ese archivo no es una copia de Mis viajes.')
+  const np = okProf(o.perfiles), data = np.list.map(p => [p.id, clean(o.datos[p.id]) || blank()]), n = data.reduce((a, [, d]) => a + d.trips.length, 0)
+  if ((prof.list.length > 1 || has(db)) && !confirm(`La copia tiene ${pl(np.list.length, 'perfil', 'perfiles')} y ${pl(n, 'viaje', 'viajes')}. ¿Reemplazar todo lo que hay en este teléfono?`)) return
+  const prev = prof.list.map(p => [keyOf(p.id), localStorage.getItem(keyOf(p.id))]).concat([[PK, localStorage.getItem(PK)]])
+  try {
+    for (const [k] of prev) localStorage.removeItem(k)
+    for (const [id, d] of data) localStorage.setItem(keyOf(id), JSON.stringify(d))
+    localStorage.setItem(PK, JSON.stringify(np))
+  } catch {
+    for (const [id] of data) localStorage.removeItem(keyOf(id))
+    for (const [k, v] of prev) if (v != null) localStorage.setItem(k, v)
+    return toast('No se pudo recuperar la copia. Lo que tenías sigue igual.')
+  }
+  mirror(); prof = np; db = load(); swap(); toast('Copia recuperada'); show('lugares')
+}
+
+// ---------- Perfiles ----------
+const nameOf = p => p.name || 'Yo'
+const saveProf = () => { try { localStorage.setItem(PK, JSON.stringify(prof)); mirror(); return true } catch { toast('No se pudo guardar en este teléfono. Revisa el espacio disponible.'); return false } }
+const face = p => h('span', { className: 'face', style: `--c:${p.color}`, 'aria-hidden': 'true' }, [...nameOf(p)][0].toUpperCase())
+const who = () => h('button', { className: 'who', type: 'button', 'aria-label': `Perfil: ${nameOf(me())}`, onclick: people }, face(me()))
+const top = t => h('div', { className: 'head' }, h('h1', {}, t), who())
+const closeEd = () => { const d = $('ed'); d.oncancel = null; if (d.open) d.close(); d.replaceChildren() }
+const openEd = (form, cancel) => { const d = $('ed'); d.replaceChildren(form); d.oncancel = e => { e.preventDefault(); cancel() }; if (!d.open) d.showModal(); d.scrollTop = 0 }
+function swap() { memo = null; shut(); $('who').replaceChildren(who()); count(); map?.redraw() }
+function pickProf(id) {
+  closeEd(); if (id === prof.cur) return
+  const was = prof.cur; prof.cur = id; if (!saveProf()) { prof.cur = was; return }
+  db = load(); swap(); if (view === 'mapa') overview(); else show(view); toast(`Viajes de ${nameOf(me())}`)
+}
+function people() {
+  const row = p => { const d = p.id === prof.cur ? db : clean(get(keyOf(p.id))) || blank()
+    return h('div', { className: 'person' }, h('button', { type: 'button', className: 'go', 'aria-current': p.id === prof.cur ? 'true' : 'false', onclick: () => pickProf(p.id) }, face(p), h('span', {}, h('b', {}, nameOf(p)), h('small', { className: 'soft' }, p.id === prof.cur ? `Abierto · ${pl(d.trips.length, 'viaje', 'viajes')}` : pl(d.trips.length, 'viaje', 'viajes')))), h('button', { type: 'button', className: 'link', 'aria-label': `Editar perfil de ${nameOf(p)}`, onclick: () => profile(p) }, 'Editar')) }
+  openEd(h('form', { onsubmit: e => e.preventDefault() }, h('div', { className: 'head' }, h('h1', {}, 'Perfiles'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: closeEd }, icon('x'))),
+    h('div', { className: 'list' }, prof.list.map(row)), h('button', { type: 'button', className: 'btn', onclick: () => profile() }, 'Agregar perfil'),
+    h('p', { className: 'soft' }, 'Cada perfil tiene su propio mapa, diario y álbumes. Todos se guardan en este teléfono.')), closeEd)
+}
+function profile(p, first) {
+  let color = p?.color || TONES.find(c => !prof.list.some(q => q.color === c)) || TONES[0]
+  const back = () => first ? closeEd() : people(), name = h('input', { id: 'p-name', value: p?.name || '', maxLength: 30, autocomplete: 'off', placeholder: 'Nombre' }), er = h('p', { className: 'err', role: 'alert' })
+  const tones = h('div', { className: 'tones', role: 'group', 'aria-label': 'Color' }), paint = () => tones.replaceChildren(...TONES.map((c, i) => h('button', { type: 'button', style: `--c:${c}`, 'aria-label': `Color ${['azul', 'morado', 'rosa', 'naranja', 'verde', 'turquesa'][i]}`, 'aria-pressed': String(c === color), onclick: () => { color = c; paint() } })))
+  paint()
+  openEd(h('form', { noValidate: true, onsubmit: e => {
+    e.preventDefault(); const n = name.value.trim(); if (!n) { er.textContent = 'Escribe un nombre.'; return name.focus() }
+    const old = structuredClone(prof)
+    if (p) Object.assign(prof.list.find(q => q.id === p.id), { name: n, color })
+    else { p = { id: 'p' + Date.now().toString(36), name: n, color }; prof.list.push(p); if (!saveProf()) { prof = old; return } return pickProf(p.id) }
+    if (!saveProf()) { prof = old; return }
+    $('who').replaceChildren(who()); if (view !== 'mapa') show(view); back()
+  } }, h('div', { className: 'head' }, h('h1', {}, first ? 'Tu perfil' : p ? 'Editar perfil' : 'Nuevo perfil'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: back }, icon('x'))),
+    h('div', { className: 'field' }, h('label', { htmlFor: 'p-name' }, first ? '¿Cómo te llamas?' : 'Nombre'), name), h('div', { className: 'field' }, h('span', { className: 'lab' }, 'Color'), tones), er,
+    h('button', { className: 'btn main' }, 'Guardar perfil'),
+    p && !first && prof.list.length > 1 && h('button', { type: 'button', className: 'btn', onclick: () => {
+      const d = clean(get(keyOf(p.id))) || blank()
+      if (!confirm(`¿Borrar el perfil de ${nameOf(p)} con ${pl(d.trips.length, 'viaje', 'viajes')}? No se puede deshacer.`)) return
+      const old = structuredClone(prof); prof.list = prof.list.filter(q => q.id !== p.id); if (prof.cur === p.id) prof.cur = prof.list[0].id
+      if (!saveProf()) { prof = old; return }
+      localStorage.removeItem(keyOf(p.id)); mirror(); db = load(); swap(); if (view !== 'mapa') show(view); people()
+    } }, 'Borrar perfil')), back)
 }
 let tt; function toast(m) { $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('toast').textContent = '', 4500) }
 function count() {
@@ -269,11 +353,13 @@ $('add').onclick = () => map && edit(null, view === 'mapa' ? cur : null)
 $('zin').onclick = () => map?.zoom(1.8); $('zout').onclick = () => map?.zoom(1 / 1.8); $('zall').onclick = () => { if (map) { shut(); overview() } }
 show('mapa')
 const json = f => fetch(f).then(r => { if (!r.ok) throw r.status; return r.json() })
-Promise.all([json('data/regiones.json'), json('data/paises.json')]).then(([t, p]) => {
+Promise.all([json('data/regiones.json'), json('data/paises.json'), recover().catch(() => {})]).then(([t, p]) => {
   map = makeMap($('map'), t, p, { state, onTap: x => { $('res').hidden = true; $('q').blur(); x ? open(x) : shut() } })
-  $('load').hidden = true; count(); overview()
+  $('load').hidden = true; $('who').replaceChildren(who()); mirror(); count(); overview()
   const d = get(DRAFT); if (d?.places) edit(null, null, d)
-  if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) toast('Para tenerla como app: botón Compartir y “Agregar a inicio”. Hazlo antes de registrar viajes.')
+  const web = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone
+  if (!d?.places && !web && !me().name) profile(me(), true)
+  if (web) toast('Para tenerla como app: botón Compartir y “Agregar a inicio”. Hazlo antes de registrar viajes.')
 }).catch(e => { console.error(e); $('load').textContent = 'No se pudo cargar el mapa. Revisa tu conexión y vuelve a abrir la app.' })
 json('data/ciudades.json').then(j => { cities = j.c; cities.r = j.r }).catch(() => {})
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {})
