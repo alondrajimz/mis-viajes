@@ -7,7 +7,7 @@ const DIV = {}
 for (const [n, l] of Object.entries({ estados: 'MEX USA BRA VEN IND AUS DEU AUT NGA MYS', provincias: 'ARG CAN CHN CUB CRI ECU PAN DOM TUR ZAF NLD BEL THA IDN', departamentos: 'COL PER BOL PRY URY GTM HND SLV NIC HTI', prefecturas: 'JPN', cantones: 'CHE' })) for (const c of l.split(' ')) DIV[c] = n
 const div = c => DIV[c] || 'regiones'
 const join = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + (/^h?i/i.test(norm(l.at(-1))) ? ' e ' : ' y ') + l.at(-1)
-const ICON = { city: 'M4 20V9l6-3v14M10 20V4h10v16M3 20h18M14 8h2M14 12h2M14 16h2', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19', x: 'M5 5l14 14M19 5L5 19', pin: 'M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', globe: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', bag: 'M5 8h14v12H5zM9 8V4h6v4M9 12v4M15 12v4' }
+const ICON = { home: 'M4 11l8-7 8 7M6 10v10h12V10', ok: 'M5 12.5l4.5 4.5L19 7.5', city: 'M4 20V9l6-3v14M10 20V4h10v16M3 20h18M14 8h2M14 12h2M14 16h2', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19', x: 'M5 5l14 14M19 5L5 19', pin: 'M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', globe: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', bag: 'M5 8h14v12H5zM9 8V4h6v4M9 12v4M15 12v4' }
 const icon = n => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`; return t.content.firstChild }
 const tint = id => { const p = place(id); return `--c:${p ? map.C[cc(p)].color : 'var(--btn)'}` }
 const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`
@@ -21,12 +21,13 @@ const future = t => { const [y, m, d] = ymd(); return !!t.y && (t.y - y || (t.m 
 const clean = o => {
   if (!o || !Array.isArray(o.trips)) return null
   const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}
-  return { trips: o.trips.filter(t => t && t.id && Array.isArray(t.places)).map(t => t.plan === undefined && future(t) ? { ...t, plan: true } : t), marks: obj(o.marks), full: obj(o.full), albums: obj(o.albums) }
+  return { trips: o.trips.filter(t => t && t.id && Array.isArray(t.places)).map(t => t.plan === undefined && future(t) ? { ...t, plan: true } : t), marks: obj(o.marks), full: obj(o.full), albums: obj(o.albums), ...(typeof o.home?.id === 'string' && { home: o.home }), ...(o.asked && { asked: 1 }) }
 }
 const get = k => { try { return JSON.parse(localStorage.getItem(k)) } catch { return null } }
 // Perfiles: cada uno tiene su propia clave. 'yo' conserva la clave original.
 const PK = 'viajes.perfiles', BK = 'viajes.copia', TONES = ['#0a84ff', '#7d5ce6', '#c25ad6', '#f08c00', '#16a673', '#12a5bf']
 const keyOf = id => id === 'yo' ? KEY : `${KEY}.${id}`
+const GOAL = 'MEX' // país prioritario: se resalta y lleva su propio avance
 const okProf = o => {
   const list = (Array.isArray(o?.list) ? o.list : []).filter(p => p && /^[a-z0-9]+$/.test(p.id)).map(p => ({ id: p.id, name: String(p.name || '').slice(0, 30), color: TONES.includes(p.color) ? p.color : TONES[0] }))
   return list.length ? { cur: list.some(p => p.id === o.cur) ? o.cur : list[0].id, list } : { cur: 'yo', list: [{ id: 'yo', name: '', color: TONES[0] }] }
@@ -59,10 +60,11 @@ function state() {
   const regions = {}, countries = {}, towns = [], seen = new Set()
   const hit = id => { const p = place(id); if (!p) return; countries[cc(p)] = 1; if (!isC(p)) regions[id] = 1 }
   for (const id in db.marks) hit(id)
+  if (db.home) { hit(db.home.id); seen.add(db.home.n + db.home.id) } // donde vives cuenta como visitado
   for (const t of went()) for (const p of t.places) { hit(p.id); if (p.x != null && !seen.has(p.n + p.id)) { seen.add(p.n + p.id); towns.push(p) } }
   for (const c in db.full) if (map.C[c]) countries[c] = 2
   for (const c in countries) { const rs = map.C[c].regs; if (rs.length === 1 || rs.every(r => regions[r.id])) countries[c] = 2 }
-  return memo = { regions, countries, towns, plans: plans().flatMap(t => t.places) }
+  return memo = { regions, countries, towns, goal: GOAL, home: db.home, plans: plans().flatMap(t => t.places) }
 }
 const nReg = c => { const s = state(); return db.full[c] ? map.C[c].regs.length : map.C[c].regs.filter(r => s.regions[r.id]).length }
 const key = t => (t.y || 0) * 10000 + (t.m || 0) * 100 + (t.d || 0)
@@ -81,10 +83,12 @@ const daysOf = t => t.d && t.d2 ? Math.round((Date.UTC(t.y2, t.m2 - 1, t.d2) - D
 const names = t => [...new Set(t.places.map(p => p.n || place(p.id)?.n).filter(Boolean))]
 const title = t => t.title || names(t).slice(0, 3).join(', ')
 
+const lives = p => db.home && place(db.home.id) && (db.home.id === p.id || isC(p) && cc(place(db.home.id)) === p.id)
 function tell(p) {
   const ts = tripsAt(p), s = state(), c = cc(p), out = [], single = map.C[c].regs.length === 1
   const been = isC(p) ? s.countries[c] : s.regions[p.id] || s.countries[c] === 2
   if (!been) return `Todavía no has ido a ${p.n}.${plansAt(p).length ? ' Ya lo tienes en tus próximos viajes.' : ''}`
+  if (lives(p)) out.push(isC(p) || !db.home.n ? `Vives en ${db.home.n || place(db.home.id).n}.` : `Vives aquí, en ${db.home.n}.`)
   if (ts.length) {
     const ys = [...new Set(ts.map(t => +t.y).filter(Boolean))].sort(), days = ts.reduce((a, t) => a + daysOf(t), 0)
     const span = ys.length > 1 ? `, entre ${ys[0]} y ${ys.at(-1)}` : ys.length ? `, en ${ts.length === 1 && ts[0].m ? MES[ts[0].m - 1] + ' de ' : ''}${ys[0]}` : ''
@@ -92,7 +96,7 @@ function tell(p) {
     if (days) out.push(ts.length === 1 ? `Estuviste ${pl(days, 'día', 'días')}.` : `Sumas ${pl(days, 'día', 'días')} de viaje.`)
     const tw = [...new Set(ts.flatMap(t => t.places.filter(q => q.n && (q.id === p.id || isC(p) && map.R[q.id]?.c === c)).map(q => q.n)))]
     if (tw.length) out.push(`Conoces ${join(tw.length > 8 ? [...tw.slice(0, 7), `${tw.length - 7} lugares más`] : tw)}.`)
-  } else out.push(`Ya fuiste a ${p.n}. Agrega un viaje para contar cómo fue.`)
+  } else if (!lives(p)) out.push(`Ya fuiste a ${p.n}. Agrega un viaje para contar cómo fue.`)
   if (isC(p) && !single) {
     const n = nReg(c), all = map.C[c].regs.length
     out.push(s.countries[c] === 2 ? 'Ya recorriste todo el país.' : n ? `Llevas ${n} de ${all} ${div(c)}.` : `Falta elegir qué ${div(c)} visitaste.`)
@@ -327,22 +331,44 @@ const pct = v => v.toLocaleString('es-MX', { maximumFractionDigits: v && v < 1 ?
 function stats() {
   const s = state(), all = Object.values(map.C), cs = all.filter(c => s.countries[c.id]), many = c => c.regs.length > 1
   const done = c => s.countries[c.id] === 2 ? c.regs : c.regs.filter(r => s.regions[r.id]), sum = l => l.reduce((a, x) => a + x.geo, 0)
-  const un = cs.filter(c => c.un), towns = new Set(went().flatMap(t => t.places.filter(p => p.n).map(p => norm(p.n) + p.id)))
+  const un = cs.filter(c => c.un), towns = new Set([...went().flatMap(t => t.places), db.home].filter(p => p?.n).map(p => norm(p.n) + p.id))
   return { cs, un: un.length, unAll: all.filter(c => c.un).length, terr: cs.length - un.length,
     world: cs.reduce((a, c) => a + sum(done(c)), 0) / sum(all) * 100,
     regs: cs.filter(many).reduce((a, c) => a + done(c).length, 0), regsAll: all.filter(many).reduce((a, c) => a + c.regs.length, 0),
     towns: towns.size, days: went().reduce((a, t) => a + daysOf(t), 0), vague: cs.filter(c => !done(c).length),
     conts: CONTS.map(k => ({ k, seen: cs.some(c => c.k === k), n: un.filter(c => c.k === k).length, all: all.filter(c => c.un && c.k === k).length })) }
 }
+function goalCard() {
+  const c = map.C[GOAL], s = state(), all = c.regs.length, n = nReg(GOAL), left = all - n, got = r => s.regions[r.id] || s.countries[GOAL] === 2
+  const chip = r => h('button', { type: 'button', className: got(r) ? 'got' : '', 'aria-label': `${r.n}: ${db.home?.id === r.id ? 'vives aquí' : got(r) ? 'visitado' : 'pendiente'}`, onclick: () => open(r, 1) }, got(r) && icon(db.home?.id === r.id ? 'home' : 'ok'), r.n)
+  const by = l => l.sort((a, b) => a.n.localeCompare(b.n, 'es')).map(chip)
+  return h('section', { className: 'goal', style: tint(GOAL) },
+    h('div', { className: 'gtop' }, h('div', {}, h('h2', {}, c.n), h('p', { className: 'soft' }, left ? `${n} de ${all} ${div(GOAL)}. Te ${left === 1 ? 'falta 1' : `faltan ${left}`} para el 100%.` : `¡Completaste los ${all} ${div(GOAL)}!`)), h('b', {}, Math.floor(n / all * 100) + '%')),
+    h('span', { className: 'bar' }, h('i', { style: `width:${n / all * 100}%` })),
+    n ? h('div', {}, h('h3', {}, 'Ya fui'), h('div', { className: 'states' }, by(c.regs.filter(got)))) : '',
+    left ? h('div', {}, h('h3', {}, 'Me faltan'), h('div', { className: 'states' }, by(c.regs.filter(r => !got(r))))) : '',
+    h('button', { className: 'link', onclick: homePick }, db.home ? `Vivo en ${db.home.n || place(db.home.id)?.n}. Cambiar` : 'Marcar dónde vivo'))
+}
+function homePick() {
+  const back = () => { if (!db.asked) { db.asked = 1; save() } closeEd(); if (view !== 'mapa') show(view) }
+  const set = o => { const old = db.home; if (o) db.home = o; else delete db.home; db.asked = 1; if (!save()) { db.home = old; memo = null; return } closeEd(); toast(o ? `Vives en ${o.n || place(o.id).n}` : 'Quité dónde vives'); if (view === 'mapa') { shut(); start() } else show(view) }
+  const ul = h('ul', { className: 'res', hidden: true }), q = h('input', { id: 'h-q', type: 'search', autocomplete: 'off', placeholder: 'Ciudad, pueblo o estado', oninput: () => {
+    const l = find(q.value).filter(o => o.town || !isC(place(o.id)) || place(o.id).regs.length === 1); results(ul, l, o => set(o.town ? { id: o.id, n: o.n, x: o.x, y: o.y } : { id: o.id }))
+    if (!l.length && q.value.trim().length > 1) { ul.replaceChildren(h('li', { style: 'padding:12px 14px' }, 'No está en la lista. Busca tu estado.')); ul.hidden = false }
+  } })
+  openEd(h('form', { onsubmit: e => { e.preventDefault(); ul.querySelector('button')?.click() } }, h('div', { className: 'head' }, h('h1', {}, '¿Dónde vives?'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: back }, icon('x'))),
+    h('div', { className: 'field' }, h('label', { htmlFor: 'h-q' }, 'Busca tu ciudad'), q, ul, h('p', { className: 'soft' }, 'Sale en el mapa con una casita y su estado cuenta como visitado. Solo se guarda en este teléfono.')),
+    db.home ? h('button', { type: 'button', className: 'btn', onclick: () => set(null) }, `Quitar ${db.home.n || place(db.home.id)?.n || 'mi casa'}`) : h('button', { type: 'button', className: 'btn', onclick: back }, 'Ahora no')), back)
+}
 function places() {
   const s = state(), x = stats(), nf = n => n.toLocaleString('es-MX')
-  const cs = [...x.cs].sort((a, b) => nReg(b.id) - nReg(a.id) || a.n.localeCompare(b.n, 'es'))
+  const cs = [...x.cs].sort((a, b) => (b.id === GOAL) - (a.id === GOAL) || nReg(b.id) - nReg(a.id) || a.n.localeCompare(b.n, 'es'))
   const tile = (i, c, n, name, sub) => h('div', { style: '--c:' + c }, h('i', {}, icon(i)), h('b', {}, nf(n)), name, sub && h('small', {}, sub))
   const bar = (v, c) => h('span', { className: 'bar', style: c ? '--c:' + c : '' }, h('i', { style: `width:${v}%` }))
   const ring = document.createElement('template'); ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43"/>${x.world ? `<circle cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${x.world.toFixed(3)} 200" transform="rotate(-90 50 50)"/>` : ''}</svg>`
   const stamp = +get(BK), last = stamp ? new Date(stamp) : null
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: restore }), seen = x.conts.filter(c => c.seen).length
-  $('v-lugares').replaceChildren(top('Resumen'),
+  $('v-lugares').replaceChildren(top('Resumen'), goalCard(),
     h('div', { className: 'hero' }, h('div', { className: 'ring' }, ring.content, h('b', {}, pct(x.world))), h('div', {}, h('h2', {}, 'del mundo recorrido'), h('p', { className: 'soft' }, 'Suma el tamaño de los estados que visitaste. Tus ciudades cuentan dentro de su estado. No incluye la Antártida.'))),
     x.vague.length ? h('p', { className: 'soft hint' }, `Para que ${x.vague.length === 1 ? 'cuente' : 'cuenten'} en el porcentaje, elige qué estados visitaste en ${join(x.vague.slice(0, 4).map(c => c.n))}${x.vague.length > 4 ? ' y otros' : ''}.`) : '',
     h('div', { className: 'nums' },
@@ -404,7 +430,7 @@ function swap() { memo = null; shut(); $('who').replaceChildren(who()); count();
 function pickProf(id) {
   closeEd(); if (id === prof.cur) return
   const was = prof.cur; prof.cur = id; if (!saveProf()) { prof.cur = was; return }
-  db = load(); swap(); if (view === 'mapa') overview(); else show(view); toast(`Viajes de ${nameOf(me())}`)
+  db = load(); swap(); if (view === 'mapa') start(); else show(view); toast(`Viajes de ${nameOf(me())}`)
 }
 function people() {
   const row = p => { const d = p.id === prof.cur ? db : clean(get(keyOf(p.id))) || blank()
@@ -422,12 +448,13 @@ function profile(p, first) {
     e.preventDefault(); const n = name.value.trim(); if (!n) { er.textContent = 'Escribe un nombre.'; return name.focus() }
     const old = structuredClone(prof)
     if (p) Object.assign(prof.list.find(q => q.id === p.id), { name: n, color })
-    else { p = { id: 'p' + Date.now().toString(36), name: n, color }; prof.list.push(p); if (!saveProf()) { prof = old; return } return pickProf(p.id) }
+    else { p = { id: 'p' + Date.now().toString(36), name: n, color }; prof.list.push(p); if (!saveProf()) { prof = old; return } pickProf(p.id); return homePick() }
     if (!saveProf()) { prof = old; return }
-    $('who').replaceChildren(who()); if (view !== 'mapa') show(view); back()
+    $('who').replaceChildren(who()); if (view !== 'mapa') show(view); first && !db.home ? homePick() : back()
   } }, h('div', { className: 'head' }, h('h1', {}, first ? 'Tu perfil' : p ? 'Editar perfil' : 'Nuevo perfil'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: back }, icon('x'))),
     h('div', { className: 'field' }, h('label', { htmlFor: 'p-name' }, first ? '¿Cómo te llamas?' : 'Nombre'), name), h('div', { className: 'field' }, h('span', { className: 'lab' }, 'Color'), tones), er,
     h('button', { className: 'btn main' }, 'Guardar perfil'),
+    p && !first && p.id === prof.cur && h('button', { type: 'button', className: 'btn', onclick: homePick }, db.home ? 'Cambiar dónde vivo' : 'Marcar dónde vivo'),
     p && !first && prof.list.length > 1 && h('button', { type: 'button', className: 'btn', onclick: () => {
       const d = clean(get(keyOf(p.id))) || blank()
       if (!confirm(`¿Borrar el perfil de ${nameOf(p)} con ${pl(d.trips.length, 'viaje', 'viajes')}? No se puede deshacer.`)) return
@@ -441,7 +468,9 @@ function count() {
   if (!map) return
   const s = state(), c = Object.values(map.C).filter(x => s.countries[x.id])
   $('count').textContent = c.length ? `${tally(c)} · ${pl(went().length, 'viaje', 'viajes')}` : 'Toca un lugar al que ya fuiste'
+  $('mx').textContent = `${map.C[GOAL].n} ${nReg(GOAL)} de ${map.C[GOAL].regs.length}`
 }
+const start = () => map.fly(map.C[GOAL].main)
 function overview() {
   const s = state(), b = map.box()
   for (const c in s.countries) { const C = map.C[c], rs = C.regs.filter(r => s.regions[r.id]); if (rs.length && s.countries[c] === 1) rs.forEach(r => map.grow(b, r.lab)); else map.grow(b, C.main) }
@@ -451,15 +480,17 @@ function overview() {
 
 for (const b of document.querySelectorAll('nav [data-v]')) b.onclick = () => { if (!map) return; if (b.dataset.v === 'mapa' && view === 'mapa') shut(); show(b.dataset.v); if (view === 'mapa' && cur) open(cur) }
 $('add').onclick = () => map && edit(null, view === 'mapa' ? cur : null)
+$('mx').onclick = () => { if (map) { shut(); start() } }
 $('zin').onclick = () => map?.zoom(1.8); $('zout').onclick = () => map?.zoom(1 / 1.8); $('zall').onclick = () => { if (map) { shut(); overview() } }
 show('mapa')
 const json = f => fetch(f).then(r => { if (!r.ok) throw r.status; return r.json() })
 Promise.all([json('data/regiones.json'), json('data/paises.json'), recover().catch(() => {}), Promise.race([pdb('readonly', o => o.getAllKeys()), new Promise(r => setTimeout(r, 2000, []))]).then(l => l.forEach(id => have.add(id))).catch(() => {})]).then(([t, p]) => {
   map = makeMap($('map'), t, p, { state, onTap: x => { $('res').hidden = true; $('q').blur(); x ? open(x) : shut() } })
-  $('load').hidden = true; $('who').replaceChildren(who()); mirror(); count(); overview()
+  $('load').hidden = true; $('who').replaceChildren(who()); mirror(); count(); start()
   const d = get(DRAFT); if (d?.places) edit(null, null, d)
   const web = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone
   if (!d?.places && !web && !me().name) profile(me(), true)
+  else if (!d?.places && !web && !db.home && !db.asked) homePick()
   if (web) toast('Para tenerla como app: botón Compartir y “Agregar a inicio”. Hazlo antes de registrar viajes.')
 }).catch(e => { console.error(e); $('load').textContent = 'No se pudo cargar el mapa. Revisa tu conexión y vuelve a abrir la app.' })
 json('data/ciudades.json').then(j => { cities = j.c; cities.r = j.r }).catch(() => {})

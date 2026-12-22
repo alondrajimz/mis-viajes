@@ -83,7 +83,8 @@ function makeMap(cv, topo, paises, { state, onTap }) {
     for (const c of vis) {
       const tone = s.countries[c.id]
       ctx.fillStyle = tone === 2 ? c.color : col.land; ctx.fill(c.path)
-      if (tone === 1) { ctx.fillStyle = c.color; ctx.globalAlpha = .3; ctx.fill(c.path); ctx.globalAlpha = 1; for (const r of c.regs) if (s.regions[r.id] && seen(r.b)) ctx.fill(r.path) }
+      if (!tone && c.id === s.goal) { ctx.fillStyle = c.color; ctx.globalAlpha = .16; ctx.fill(c.path); ctx.globalAlpha = 1 }
+      if (tone === 1) { ctx.fillStyle = c.color; ctx.globalAlpha = c.id === s.goal ? .42 : .22; ctx.fill(c.path); ctx.globalAlpha = 1; for (const r of c.regs) if (s.regions[r.id] && seen(r.b)) ctx.fill(r.path) }
       if (fine(c)) { ctx.strokeStyle = tone ? col.land : col.line; ctx.globalAlpha = tone ? .75 : .55; ctx.lineWidth = .8 / k; ctx.stroke(c.inner); ctx.globalAlpha = 1 }
     }
     ctx.strokeStyle = col.line; ctx.lineWidth = .8 / k
@@ -99,9 +100,18 @@ function makeMap(cv, topo, paises, { state, onTap }) {
       used.push(b); ctx.lineWidth = 3; ctx.strokeStyle = col.land; ctx.globalAlpha = .85; ctx.strokeText(t, x, y); ctx.globalAlpha = 1; ctx.fillStyle = col.ink; ctx.fillText(t, x, y)
     }
     const at = b => [(b[0] + b[2]) / 2 * k + tx, (b[1] + b[3]) / 2 * k + ty]
+    let hx = -99, hy = -99
+    if (s.home && (R[s.home.id] || C[s.home.id])) { // casa
+      const t = s.home, p = R[t.id] || C[t.id], [x, y] = t.x != null ? [X(t.x) * k + tx, Y(t.y) * k + ty] : at(p.lab)
+      hx = x; hy = y
+      ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fillStyle = '#0071e3'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke()
+      ctx.beginPath(); for (const [i, [a, b]] of [[0, -5.5], [6, 0], [4, 0], [4, 5], [-4, 5], [-4, 0], [-6, 0]].entries()) i ? ctx.lineTo(x + a, y + b) : ctx.moveTo(x + a, y + b)
+      ctx.closePath(); ctx.fillStyle = '#fff'; ctx.fill(); used.push([x - 12, y - 12, x + 12, y + 12])
+      if (k > 5) label(t.n || p.n, x, y - 14 - 6 * u, 200, 12, 700)
+    }
     for (const t of s.towns) {
       const x = X(t.x) * k + tx, y = Y(t.y) * k + ty
-      if (k < 3 || x < 0 || x > w || y < 0 || y > h) continue
+      if (k < 3 || Math.hypot(x - hx, y - hy) < 17 || x < 0 || x > w || y < 0 || y > h) continue
       ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = (C[t.id] || C[R[t.id].c]).color; ctx.stroke()
       if (k > 12) label(t.n, x, y - 6 - 6 * u, 200, 12, 700)
     }
