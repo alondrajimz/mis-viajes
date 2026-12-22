@@ -7,7 +7,7 @@ const DIV = {}
 for (const [n, l] of Object.entries({ estados: 'MEX USA BRA VEN IND AUS DEU AUT NGA MYS', provincias: 'ARG CAN CHN CUB CRI ECU PAN DOM TUR ZAF NLD BEL THA IDN', departamentos: 'COL PER BOL PRY URY GTM HND SLV NIC HTI', prefecturas: 'JPN', cantones: 'CHE' })) for (const c of l.split(' ')) DIV[c] = n
 const div = c => DIV[c] || 'regiones'
 const join = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + (/^h?i/i.test(norm(l.at(-1))) ? ' e ' : ' y ') + l.at(-1)
-const ICON = { home: 'M4 11l8-7 8 7M6 10v10h12V10', ok: 'M5 12.5l4.5 4.5L19 7.5', city: 'M4 20V9l6-3v14M10 20V4h10v16M3 20h18M14 8h2M14 12h2M14 16h2', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19', x: 'M5 5l14 14M19 5L5 19', pin: 'M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', globe: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', bag: 'M5 8h14v12H5zM9 8V4h6v4M9 12v4M15 12v4' }
+const ICON = { cup: 'M7 4h10v5a5 5 0 01-10 0zM7 5H4c0 4 1.5 5 3.5 5M17 5h3c0 4-1.5 5-3.5 5M12 14v4M8 20h8M10 18h4', home: 'M4 11l8-7 8 7M6 10v10h12V10', ok: 'M5 12.5l4.5 4.5L19 7.5', city: 'M4 20V9l6-3v14M10 20V4h10v16M3 20h18M14 8h2M14 12h2M14 16h2', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19', x: 'M5 5l14 14M19 5L5 19', pin: 'M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', globe: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', bag: 'M5 8h14v12H5zM9 8V4h6v4M9 12v4M15 12v4' }
 const icon = n => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`; return t.content.firstChild }
 const tint = id => { const p = place(id); return `--c:${p ? map.C[cc(p)].color : 'var(--btn)'}` }
 const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`
@@ -363,12 +363,41 @@ function stats() {
     towns: towns.size, days: went().reduce((a, t) => a + daysOf(t), 0), vague: cs.filter(c => !done(c).length),
     conts: CONTS.map(k => ({ k, seen: cs.some(c => c.k === k), n: un.filter(c => c.k === k).length, all: all.filter(c => c.un && c.k === k).length })) }
 }
+const gauge = (v, c) => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 40 40" class="gauge" aria-hidden="true"><circle cx="20" cy="20" r="16"/>${v ? `<circle cx="20" cy="20" r="16" pathLength="100" stroke-dasharray="${v.toFixed(2)} 200" transform="rotate(-90 20 20)"/>` : ''}</svg>`; t.content.firstChild.style.setProperty('--c', c); return t.content.firstChild }
+const mini = (pic, name, sub, go) => h('button', { type: 'button', className: 'mini', onclick: go }, pic, h('span', {}, h('b', {}, name), h('small', { className: 'soft' }, sub)))
+function goalChip() {
+  const c = map.C[GOAL], n = nReg(GOAL), all = c.regs.length
+  return mini(gauge(n / all * 100, c.color), `${c.n} ${Math.floor(n / all * 100)}%`, `${n} de ${all} ${div(GOAL)}`, goalOpen)
+}
+const goalOpen = () => openEd(h('form', { onsubmit: e => e.preventDefault() }, h('div', { className: 'head' }, h('h1', {}, map.C[GOAL].n), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: closeEd }, icon('x'))), goalCard()), closeEd)
+
+// Competencia: calcula el avance de cada perfil con las mismas reglas que el resumen.
+const asProf = (id, fn) => { const d = db, m = memo; db = dbOf(id); memo = null; try { return fn() } finally { db = d; memo = m } }
+function ranking(by) {
+  const l = prof.list.map(p => asProf(p.id, () => { const x = stats(), n = nReg(GOAL), all = map.C[GOAL].regs.length
+    return by === 'mx' ? { p, v: n / all * 100, big: Math.floor(n / all * 100) + '%', sub: `${n} de ${all} ${div(GOAL)}` } : { p, v: x.world, big: pct(x.world), sub: `${pl(x.un, 'país', 'países')} · ${pl(x.regs, 'estado', 'estados')}` } })).sort((a, b) => b.v - a.v)
+  for (const x of l) x.pos = 1 + l.filter(y => y.v > x.v + 1e-9).length
+  return l
+}
+function raceChip() {
+  const pic = c => { const e = icon('cup'); return h('i', { className: 'cup', style: `--c:${c}` }, e) }
+  if (prof.list.length < 2) return mini(pic('#f08c00'), 'Competencia', 'Agrega a tu familia', people)
+  const l = ranking(), mine = l.find(x => x.p.id === prof.cur), tie = l.filter(x => x.pos === mine.pos).length > 1
+  return mini(pic('#f08c00'), 'Competencia', !l[0].v ? 'Aún nadie empieza' : `${tie ? 'Empate en' : 'Vas en'} ${mine.pos}.º lugar`, () => race())
+}
+function race(by = 'world') {
+  const l = ranking(by), max = l[0].v
+  openEd(h('form', { onsubmit: e => e.preventDefault() }, h('div', { className: 'head' }, h('h1', {}, 'Competencia'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: closeEd }, icon('x'))),
+    h('div', { className: 'seg', role: 'group', 'aria-label': 'Comparar' }, [['world', 'Mundo'], ['mx', map.C[GOAL].n]].map(([k, n]) => h('button', { type: 'button', 'aria-pressed': String(k === by), onclick: () => race(k) }, n))),
+    h('ol', { className: 'list race' }, l.map(x => h('li', { style: `--c:${x.p.color}` }, h('b', { className: 'pos' }, x.pos), face(x.p), h('div', {}, h('span', {}, h('b', {}, nameOf(x.p) + (x.p.id === prof.cur ? ' (tú)' : '')), h('b', {}, x.big)), h('span', { className: 'bar' }, h('i', { style: `width:${max ? x.v / max * 100 : 0}%` })), h('small', { className: 'soft' }, x.sub))))),
+    h('p', { className: 'soft' }, by === 'mx' ? 'Gana quien lleve más estados. La barra compara con el primer lugar.' : 'Gana quien haya recorrido más del mundo, según el tamaño de los estados que visitó. La barra compara con el primer lugar.')), closeEd)
+}
 function goalCard() {
   const c = map.C[GOAL], s = state(), all = c.regs.length, n = nReg(GOAL), left = all - n, got = r => s.regions[r.id] || s.countries[GOAL] === 2
-  const chip = r => h('button', { type: 'button', className: got(r) ? 'got' : '', 'aria-label': `${r.n}: ${db.home?.id === r.id ? 'vives aquí' : got(r) ? 'visitado' : 'pendiente'}`, onclick: () => open(r, 1) }, got(r) && icon(db.home?.id === r.id ? 'home' : 'ok'), r.n)
+  const chip = r => h('button', { type: 'button', className: got(r) ? 'got' : '', 'aria-label': `${r.n}: ${db.home?.id === r.id ? 'vives aquí' : got(r) ? 'visitado' : 'pendiente'}`, onclick: () => { closeEd(); open(r, 1) } }, got(r) && icon(db.home?.id === r.id ? 'home' : 'ok'), r.n)
   const by = l => l.sort((a, b) => a.n.localeCompare(b.n, 'es')).map(chip)
   return h('section', { className: 'goal', style: tint(GOAL) },
-    h('div', { className: 'gtop' }, h('div', {}, h('h2', {}, c.n), h('p', { className: 'soft' }, left ? `${n} de ${all} ${div(GOAL)}. Te ${left === 1 ? 'falta 1' : `faltan ${left}`} para el 100%.` : `¡Completaste los ${all} ${div(GOAL)}!`)), h('b', {}, Math.floor(n / all * 100) + '%')),
+    h('div', { className: 'gtop' }, h('div', {}, h('p', {}, left ? `${n} de ${all} ${div(GOAL)}. Te ${left === 1 ? 'falta 1' : `faltan ${left}`} para el 100%.` : `¡Completaste los ${all} ${div(GOAL)}!`)), h('b', {}, Math.floor(n / all * 100) + '%')),
     h('span', { className: 'bar' }, h('i', { style: `width:${n / all * 100}%` })),
     n ? h('div', {}, h('h3', {}, 'Ya fui'), h('div', { className: 'states' }, by(c.regs.filter(got)))) : '',
     left ? h('div', {}, h('h3', {}, 'Me faltan'), h('div', { className: 'states' }, by(c.regs.filter(r => !got(r))))) : '',
@@ -393,7 +422,7 @@ function places() {
   const ring = document.createElement('template'); ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43"/>${x.world ? `<circle cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${x.world.toFixed(3)} 200" transform="rotate(-90 50 50)"/>` : ''}</svg>`
   const stamp = +get(BK), last = stamp ? new Date(stamp) : null
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: restore }), seen = x.conts.filter(c => c.seen).length
-  $('v-lugares').replaceChildren(top('Resumen'), goalCard(),
+  $('v-lugares').replaceChildren(top('Resumen'), h('div', { className: 'minis' }, goalChip(), raceChip()),
     h('div', { className: 'hero' }, h('div', { className: 'ring' }, ring.content, h('b', {}, pct(x.world))), h('div', {}, h('h2', {}, 'del mundo recorrido'), h('p', { className: 'soft' }, 'Suma el tamaño de los estados que visitaste. Tus ciudades cuentan dentro de su estado. No incluye la Antártida.'))),
     x.vague.length ? h('p', { className: 'soft hint' }, `Para que ${x.vague.length === 1 ? 'cuente' : 'cuenten'} en el porcentaje, elige qué estados visitaste en ${join(x.vague.slice(0, 4).map(c => c.n))}${x.vague.length > 4 ? ' y otros' : ''}.`) : '',
     h('div', { className: 'nums' },
