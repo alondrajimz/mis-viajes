@@ -13,7 +13,7 @@ const tint = id => { const p = place(id); return `--c:${p ? map.C[cc(p)].color :
 const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`
 
 // ---------- Datos: viven solo en este teléfono ----------
-// viaje: {id,title,places:[{id: región o país, n?,x?,y?}],y,m,d,days,text,album}
+// viaje: {id,title,places:[{id: región o país, n?,x?,y?}],y,m,d (salida),y2,m2,d2 (regreso),text,album}; los primeros viajes traen days en vez de regreso
 const blank = () => ({ trips: [], marks: {}, full: {}, albums: {} })
 const clean = o => {
   if (!o || !Array.isArray(o.trips)) return null
@@ -44,7 +44,15 @@ const nReg = c => { const s = state(); return db.full[c] ? map.C[c].regs.length 
 const key = t => (t.y || 0) * 10000 + (t.m || 0) * 100 + (t.d || 0)
 const sorted = l => [...l].sort((a, b) => key(b) - key(a))
 const tripsAt = p => sorted(db.trips.filter(t => t.places.some(q => q.id === p.id || isC(p) && map.R[q.id]?.c === p.id)))
-const when = t => [t.d, t.m && MES[t.m - 1], t.y].filter(Boolean).join(' de ')
+const fecha = (y, m, d) => [d, m && MES[m - 1], y].filter(Boolean).join(' de ')
+function when(t) {
+  const { y, m, d, y2, m2, d2 } = t, a = fecha(y, m, d), b = fecha(y2, m2, d2)
+  if (!y2 || a === b || y === y2 && !(m && m2)) return a
+  if (y === y2 && m === m2) return d && d2 ? `${d} al ${d2} de ${MES[m - 1]} de ${y}` : a
+  return `${y === y2 ? fecha(null, m, d) : a} ${d2 ? 'al' : 'a'} ${b}`
+}
+// Días contando el de salida y el de regreso; solo si ambas fechas están completas.
+const daysOf = t => t.d && t.d2 ? Math.round((Date.UTC(t.y2, t.m2 - 1, t.d2) - Date.UTC(t.y, t.m - 1, t.d)) / 864e5) + 1 : +t.days || 0
 const names = t => [...new Set(t.places.map(p => p.n || place(p.id)?.n).filter(Boolean))]
 const title = t => t.title || names(t).slice(0, 3).join(', ')
 
@@ -53,7 +61,7 @@ function tell(p) {
   const been = isC(p) ? s.countries[c] : s.regions[p.id] || s.countries[c] === 2
   if (!been) return `Todavía no has ido a ${p.n}.`
   if (ts.length) {
-    const ys = [...new Set(ts.map(t => +t.y).filter(Boolean))].sort(), days = ts.reduce((a, t) => a + (+t.days || 0), 0)
+    const ys = [...new Set(ts.map(t => +t.y).filter(Boolean))].sort(), days = ts.reduce((a, t) => a + daysOf(t), 0)
     const span = ys.length > 1 ? `, entre ${ys[0]} y ${ys.at(-1)}` : ys.length ? `, en ${ts.length === 1 && ts[0].m ? MES[ts[0].m - 1] + ' de ' : ''}${ys[0]}` : ''
     out.push(`Has ido ${ts.length === 1 ? 'una vez' : ts.length + ' veces'} a ${p.n}${span}.`)
     if (days) out.push(ts.length === 1 ? `Estuviste ${pl(days, 'día', 'días')}.` : `Sumas ${pl(days, 'día', 'días')} de viaje.`)
@@ -95,7 +103,7 @@ function albumForm(p) {
 // ---------- Ficha del lugar ----------
 const tripCard = t => h('article', { className: 'trip' },
   h('div', { className: 'top' }, h('div', { className: 'cal', style: tint(t.places[0]?.id), 'aria-hidden': 'true' }, t.m ? [MES[t.m - 1].slice(0, 3), h('b', {}, t.d || String(t.y).slice(2).padStart(3, '’'))] : t.y || icon('bag')), h('div', {}, h('h3', {}, title(t)),
-  h('div', { className: 'soft' }, [when(t), t.days && pl(+t.days, 'día', 'días'), t.title && names(t).join(', ')].filter(Boolean).join(' · ')))),
+  h('div', { className: 'soft' }, [when(t), daysOf(t) > 0 && pl(daysOf(t), 'día', 'días'), t.title && names(t).join(', ')].filter(Boolean).join(' · ')))),
   t.text && h('p', {}, t.text),
   h('div', { className: 'acts' }, albumLink(t.album, 'Ver fotos'), h('button', { className: 'link', onclick: () => edit(t) }, 'Editar')))
 function open(p, fly) {
@@ -139,11 +147,20 @@ $('q').onsearch = () => $('q').oninput()
 // ---------- Editor de viaje ----------
 function edit(trip, at, draft) {
   const t = structuredClone(draft || trip || { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '', places: at ? [{ id: at.id }] : [], text: '', album: '' })
+  if (t.days && t.d && !t.y2) { const e = new Date(Date.UTC(t.y, t.m - 1, t.d + +t.days - 1)); t.y2 = e.getUTCFullYear(); t.m2 = e.getUTCMonth() + 1; t.d2 = e.getUTCDate() }
   const first = JSON.stringify(t), exists = db.trips.some(x => x.id === t.id), dlg = $('ed')
   const keep = () => { try { localStorage.setItem(DRAFT, JSON.stringify(t)) } catch {} }
   const inp = (k, p) => h('input', { id: 'e-' + k, value: t[k] || '', oninput: e => { t[k] = e.target.value; keep() }, ...p })
   const sel = (k, lab, opts) => h('select', { id: 'e-' + k, 'aria-label': lab, onchange: e => { t[k] = +e.target.value || null; keep() } }, h('option', { value: '' }, lab), opts.map(([v, n]) => h('option', { value: v, selected: +t[k] === v }, n)))
   const f = (k, lab, el, hint) => h('div', { className: 'field' }, h('label', { htmlFor: 'e-' + k }, lab), el, hint && h('p', { className: 'soft' }, hint))
+  const dates = (x, lab, hint) => h('div', { className: 'field', role: 'group', 'aria-label': lab }, h('span', { className: 'lab' }, lab), h('div', { className: 'when' },
+    sel('d' + x, 'Día', Array.from({ length: 31 }, (_, i) => [i + 1, i + 1])), sel('m' + x, 'Mes', MES.map((m, i) => [i + 1, m])),
+    inp('y' + x, { inputMode: 'numeric', maxLength: 4, placeholder: 'Año', 'aria-label': 'Año', oninput: e => {
+      // El año de regreso acompaña al de salida mientras no se cambie a mano.
+      const prev = t['y' + x] || ''; t['y' + x] = e.target.value
+      if (!x && String(t.y2 || '') === String(prev)) t.y2 = $('e-y2').value = t.y
+      keep()
+    } })), hint && h('p', { className: 'soft' }, hint))
   const chips = h('div', { className: 'chips' }), ul = h('ul', { className: 'res', hidden: true }), er = h('p', { className: 'err', role: 'alert' })
   const paint = () => chips.replaceChildren(...t.places.map((p, i) => h('button', { type: 'button', style: tint(p.id), 'aria-label': `Quitar ${p.n || place(p.id)?.n}`, onclick: () => { t.places.splice(i, 1); keep(); paint() } }, `${p.n ? p.n + ', ' : ''}${place(p.id)?.n || p.id}  ×`)))
   const addP = p => {
@@ -165,21 +182,27 @@ function edit(trip, at, draft) {
   dlg.replaceChildren(h('form', { noValidate: true, onsubmit: e => {
     e.preventDefault(); const bad = (m, id) => { er.textContent = m; $(id)?.focus() }
     if (!t.places.length) return bad('Elige al menos un lugar de la lista.', 'e-pq')
-    if (t.y && !(+t.y >= 1900 && +t.y <= yr + 5)) return bad('Revisa el año.', 'e-y')
-    if ((t.m || t.d) && !t.y) return bad('Falta el año.', 'e-y')
-    if (t.d && !t.m) return bad('Falta el mes.', 'e-m')
-    if (t.d && new Date(t.y, t.m - 1, t.d).getDate() !== t.d) return bad('Esa fecha no existe.', 'e-d')
-    if (t.days && !(+t.days >= 1 && +t.days < 10000)) return bad('Revisa cuántos días fueron.', 'e-days')
+    for (const [x, cual] of [['', 'salida'], ['2', 'regreso']]) {
+      const y = +t['y' + x] || null, m = t['m' + x], d = t['d' + x]
+      if (t['y' + x] && !(y >= 1900 && y <= yr + 5)) return bad(`Revisa el año de ${cual}.`, 'e-y' + x)
+      if ((m || d) && !y) return bad(`Falta el año de ${cual}.`, 'e-y' + x)
+      if (d && !m) return bad(`Falta el mes de ${cual}.`, 'e-m' + x)
+      if (d && new Date(y, m - 1, d).getDate() !== d) return bad(`La fecha de ${cual} no existe.`, 'e-d' + x)
+      t['y' + x] = y
+    }
+    if (t.y2 && !t.y) return bad('Falta la fecha de salida.', 'e-y')
+    const both = t.m && t.m2, days = both && t.d && t.d2
+    if (t.y2 && (t.y2 - t.y || both && t.m2 - t.m || days && t.d2 - t.d) < 0) return bad('El regreso no puede ser antes de la salida.', 'e-d2')
+    if (days) delete t.days
     if (t.album?.trim()) { const u = albumUrl(t.album); if (!u) return bad('El enlace de fotos debe ser de icloud.com y empezar con https://', 'e-album'); t.album = u }
-    t.title = (t.title || '').trim(); t.y = +t.y || null; t.days = Math.round(+t.days) || null
+    t.title = (t.title || '').trim()
     const old = db.trips; db.trips = [...old.filter(x => x.id !== t.id), t]
     if (!save()) { db.trips = old; memo = null; return }
     done(); toast('Viaje guardado'); after(place(t.places[0].id))
   } },
     h('div', { className: 'head' }, h('h1', {}, exists ? 'Editar viaje' : 'Nuevo viaje'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: cancel }, icon('x'))),
     h('div', { className: 'field' }, h('label', { htmlFor: 'e-pq' }, '¿A dónde fuiste?'), chips, pq, ul),
-    h('div', { className: 'field' }, h('span', { className: 'lab' }, '¿Cuándo empezó?'), h('div', { className: 'when' }, sel('d', 'Día', Array.from({ length: 31 }, (_, i) => [i + 1, i + 1])), sel('m', 'Mes', MES.map((m, i) => [i + 1, m])), inp('y', { inputMode: 'numeric', maxLength: 4, placeholder: 'Año', 'aria-label': 'Año' })), h('p', { className: 'soft' }, 'Si no recuerdas el día o el mes, déjalos vacíos.')),
-    f('days', '¿Cuántos días?', inp('days', { inputMode: 'numeric', maxLength: 4 })),
+    dates('', 'Salida'), dates('2', 'Regreso', 'Si no recuerdas el día o el mes, déjalos vacíos.'),
     f('title', 'Nombre del viaje', inp('title', { placeholder: 'Opcional', maxLength: 80 })),
     f('text', 'Diario', h('textarea', { id: 'e-text', value: t.text || '', placeholder: 'Qué hiciste, con quién fuiste, qué comiste, qué quieres recordar…', oninput: e => { t.text = e.target.value; keep() } })),
     f('album', 'Álbum de iCloud', inp('album', { type: 'url', placeholder: 'https://www.icloud.com/sharedalbum/…' }), 'Opcional. Pega el enlace de un álbum compartido con “Sitio web público” activado. Quien tenga el enlace podrá ver las fotos.'),

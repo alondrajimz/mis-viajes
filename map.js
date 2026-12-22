@@ -45,8 +45,8 @@ function makeMap(cv, topo, paises, { state, onTap }) {
     const busy = new Set([...near[c] || []].map(n => C[n]?.color)), free = COLORS.map((x, i) => i).filter(i => !busy.has(COLORS[i])), i = (free.length ? free : [0]).reduce((a, b) => used6[b] < used6[a] ? b : a)
     C[c].color = COLORS[i]; used6[i]++
   }
-  let w = 1, h = 1, dpr = 1, k = 1, tx = 0, ty = 0, sel = null, raf = 0, col = {}, anim = 0
-  const pal = () => { const s = getComputedStyle(document.documentElement); for (const n of ['sea', 'land', 'line', 'ink']) col[n] = s.getPropertyValue('--' + n).trim() }
+  let w = 1, h = 1, dpr = 1, k = 1, tx = 0, ty = 0, sel = null, raf = 0, col = {}, anim = 0, u = 1
+  const pal = () => { const s = getComputedStyle(document.documentElement); for (const n of ['sea', 'land', 'line', 'ink']) col[n] = s.getPropertyValue('--' + n).trim(); u = Math.max(.8, Math.min(1.7, parseFloat(s.fontSize) / 17)) }
   const lim = () => {
     const min = Math.min(w, h * 1.3) / W * .95
     k = Math.max(min, Math.min(k, 260))
@@ -91,7 +91,7 @@ function makeMap(cv, topo, paises, { state, onTap }) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     const used = []
     const label = (t, x, y, room, size, weight) => {
-      ctx.font = `${weight} ${size}px -apple-system,BlinkMacSystemFont,system-ui,sans-serif`
+      size *= u; ctx.font = `${weight} ${size}px -apple-system,BlinkMacSystemFont,system-ui,sans-serif`
       const m = ctx.measureText(t).width, b = [x - m / 2 - 3, y - size / 2 - 2, x + m / 2 + 3, y + size / 2 + 2]
       if (m > room || b[2] < 0 || b[0] > w || used.some(u => u[0] < b[2] && u[2] > b[0] && u[1] < b[3] && u[3] > b[1])) return
       used.push(b); ctx.lineWidth = 3; ctx.strokeStyle = col.land; ctx.globalAlpha = .85; ctx.strokeText(t, x, y); ctx.globalAlpha = 1; ctx.fillStyle = col.ink; ctx.fillText(t, x, y)
@@ -100,12 +100,12 @@ function makeMap(cv, topo, paises, { state, onTap }) {
     for (const t of s.towns) {
       const x = X(t.x) * k + tx, y = Y(t.y) * k + ty
       if (k < 3 || x < 0 || x > w || y < 0 || y > h) continue
-      ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = (C[t.id] || C[R[t.id].c]).color; ctx.stroke()
-      if (k > 12) label(t.n, x, y - 13, 200, 14, 700)
+      ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = (C[t.id] || C[R[t.id].c]).color; ctx.stroke()
+      if (k > 12) label(t.n, x, y - 6 - 6 * u, 200, 12, 700)
     }
     for (const c of vis.sort((a, b) => b.area - a.area)) {
-      if (fine(c)) { for (const r of c.regs) if (seen(r.b)) label(r.n, ...at(r.lab), (r.lab[2] - r.lab[0]) * k, 13, 600) }
-      else label(c.n, ...at(c.lab), (c.lab[2] - c.lab[0]) * k * 1.1, 14, 750)
+      if (fine(c)) { for (const r of c.regs) if (seen(r.b)) label(r.n, ...at(r.lab), (r.lab[2] - r.lab[0]) * k, 11, 600) }
+      else label(c.n, ...at(c.lab), (c.lab[2] - c.lab[0]) * k * 1.1, 12, 700)
     }
   }
   const inPoly = (P, x, y) => {
@@ -164,6 +164,7 @@ function makeMap(cv, topo, paises, { state, onTap }) {
     tx += (nw - w) / 2; ty += (nh - h) / 2; w = nw; h = nh; dpr = Math.min(2, devicePixelRatio || 1); cv.width = w * dpr; cv.height = h * dpr; lim(); redraw()
   }
   new ResizeObserver(size).observe(cv); size(); pal()
+  document.addEventListener('visibilitychange', () => { pal(); redraw() }) // por si cambió el tamaño de letra
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => { pal(); redraw() })
   return {
     R, C, redraw, fly, grow, box, zoom: f => zoomAt(w / 2, h / 2, f), select: p => { sel = p; redraw() },
