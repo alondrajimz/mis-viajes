@@ -9,11 +9,13 @@ function makeMap(cv, topo, paises, { state, onTap }) {
   for (const g of topo.objects.r.geometries) if (g.arcs) (by[g.properties.c] ??= []).push(g)
   const lines = m => { const p = new Path2D(); for (const l of m.coordinates) l.forEach(([x, y], i) => i ? p.lineTo(X(x), Y(y)) : p.moveTo(X(x), Y(y))); return p }
   for (const c in by) {
-    const co = C[c] = { id: c, n: paises[c].n, k: paises[c].k, regs: [], b: box(), path: new Path2D(), area: 0 }
+    const co = C[c] = { id: c, n: paises[c].n, k: paises[c].k, un: !!paises[c].u, geo: 0, regs: [], b: box(), path: new Path2D(), area: 0 }
     for (const g of by[c]) {
-      const f = topojson.feature(topo, g).geometry, r = R[g.id] = { id: g.id, n: g.properties.n, c, b: box(), polys: [], path: new Path2D(), area: 0 }
+      const f = topojson.feature(topo, g).geometry, r = R[g.id] = { id: g.id, n: g.properties.n, c, b: box(), polys: [], path: new Path2D(), area: 0, geo: 0 }
       let big = 0
       for (const P of f.type === 'Polygon' ? [f.coordinates] : f.coordinates) {
+        // Superficie real sobre la esfera; los huecos se restan.
+        P.forEach((ring, i) => { let a = 0; for (let j = 1; j < ring.length; j++) a += (ring[j][0] - ring[j - 1][0]) * (Math.sin(ring[j][1] * Math.PI / 180) + Math.sin(ring[j - 1][1] * Math.PI / 180)); r.geo += (i ? -1 : 1) * Math.abs(a) })
         const b = box(), rings = P.map(ring => ring.map(([x, y]) => [X(x), Y(y)]))
         let a = 0
         rings[0].forEach((p, i, l) => { grow(b, [p[0], p[1], p[0], p[1]]); const q = l[(i + 1) % l.length]; a += p[0] * q[1] - q[0] * p[1] })
@@ -22,7 +24,7 @@ function makeMap(cv, topo, paises, { state, onTap }) {
         r.polys.push({ b, rings }); r.area += a; grow(r.b, b)
         if (a >= big) { big = a; r.lab = b }
       }
-      co.path.addPath(r.path); co.regs.push(r); co.area += r.area; grow(co.b, r.b)
+      co.path.addPath(r.path); co.regs.push(r); co.area += r.area; co.geo += r.geo; grow(co.b, r.b)
     }
     const gc = { type: 'GeometryCollection', geometries: by[c] }
     co.inner = lines(topojson.mesh(topo, gc, (a, b) => a !== b))
@@ -103,6 +105,14 @@ function makeMap(cv, topo, paises, { state, onTap }) {
       ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = (C[t.id] || C[R[t.id].c]).color; ctx.stroke()
       if (k > 12) label(t.n, x, y - 6 - 6 * u, 200, 12, 700)
     }
+    // Próximos viajes: punto naranja; no pintan el país hasta que ya fuiste.
+    for (const t of s.plans) {
+      const p = R[t.id] || C[t.id]; if (!p) continue
+      const [x, y] = t.x != null ? [X(t.x) * k + tx, Y(t.y) * k + ty] : at(p.lab)
+      if (x < 0 || x > w || y < 0 || y > h) continue
+      ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fillStyle = '#f08c00'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke()
+      if (k > 5) label(t.n || p.n, x, y - 9 - 6 * u, 200, 12, 700)
+    }
     for (const c of vis.sort((a, b) => b.area - a.area)) {
       if (fine(c)) { for (const r of c.regs) if (seen(r.b)) label(r.n, ...at(r.lab), (r.lab[2] - r.lab[0]) * k, 11, 600) }
       else label(c.n, ...at(c.lab), (c.lab[2] - c.lab[0]) * k * 1.1, 12, 700)
@@ -114,7 +124,7 @@ function makeMap(cv, topo, paises, { state, onTap }) {
     for (const r of P.rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > y !== r[j][1] > y && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) s = !s
     return s
   }
-  const hit = (x, y) => { for (const c of all) if (x >= c.b[0] && x <= c.b[2] && y >= c.b[1] && y <= c.b[3]) for (const r of c.regs) if (r.polys.some(P => inPoly(P, x, y))) return r }
+  const hit = (x, y) => { let best; for (const c of all) if (x >= c.b[0] && x <= c.b[2] && y >= c.b[1] && y <= c.b[3]) for (const r of c.regs) if ((!best || r.area < best.area) && r.polys.some(P => inPoly(P, x, y))) best = r; return best }
   function pick(px, py) {
     // Si el toque cae en el mar, busca alrededor: ayuda con islas pequeñas.
     for (const d of [0, 7, 14]) for (let a = 0; a < (d ? 8 : 1); a++) {

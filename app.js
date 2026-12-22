@@ -7,7 +7,7 @@ const DIV = {}
 for (const [n, l] of Object.entries({ estados: 'MEX USA BRA VEN IND AUS DEU AUT NGA MYS', provincias: 'ARG CAN CHN CUB CRI ECU PAN DOM TUR ZAF NLD BEL THA IDN', departamentos: 'COL PER BOL PRY URY GTM HND SLV NIC HTI', prefecturas: 'JPN', cantones: 'CHE' })) for (const c of l.split(' ')) DIV[c] = n
 const div = c => DIV[c] || 'regiones'
 const join = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + (/^h?i/i.test(norm(l.at(-1))) ? ' e ' : ' y ') + l.at(-1)
-const ICON = { x: 'M5 5l14 14M19 5L5 19', pin: 'M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', globe: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', bag: 'M5 8h14v12H5zM9 8V4h6v4M9 12v4M15 12v4' }
+const ICON = { city: 'M4 20V9l6-3v14M10 20V4h10v16M3 20h18M14 8h2M14 12h2M14 16h2', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19', x: 'M5 5l14 14M19 5L5 19', pin: 'M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', globe: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', bag: 'M5 8h14v12H5zM9 8V4h6v4M9 12v4M15 12v4' }
 const icon = n => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`; return t.content.firstChild }
 const tint = id => { const p = place(id); return `--c:${p ? map.C[cc(p)].color : 'var(--btn)'}` }
 const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`
@@ -15,10 +15,13 @@ const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`
 // ---------- Datos: viven solo en este teléfono ----------
 // viaje: {id,title,places:[{id: región o país, n?,x?,y?}],y,m,d (salida),y2,m2,d2 (regreso),text,album}; los primeros viajes traen days en vez de regreso
 const blank = () => ({ trips: [], marks: {}, full: {}, albums: {} })
+// Próximo viaje: t.plan. Uno con salida futura siempre lo es; no cuenta como visitado.
+const ymd = (d = new Date()) => [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+const future = t => { const [y, m, d] = ymd(); return !!t.y && (t.y - y || (t.m ? t.m - m || (t.d ? t.d - d : 0) : 0)) > 0 }
 const clean = o => {
   if (!o || !Array.isArray(o.trips)) return null
   const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}
-  return { trips: o.trips.filter(t => t && t.id && Array.isArray(t.places)), marks: obj(o.marks), full: obj(o.full), albums: obj(o.albums) }
+  return { trips: o.trips.filter(t => t && t.id && Array.isArray(t.places)).map(t => t.plan === undefined && future(t) ? { ...t, plan: true } : t), marks: obj(o.marks), full: obj(o.full), albums: obj(o.albums) }
 }
 const get = k => { try { return JSON.parse(localStorage.getItem(k)) } catch { return null } }
 // Perfiles: cada uno tiene su propia clave. 'yo' conserva la clave original.
@@ -47,6 +50,7 @@ const save = () => {
   try { localStorage.setItem(keyOf(prof.cur), JSON.stringify(db)); mirror() } catch { ok = false; toast('No se pudo guardar en este teléfono. Revisa el espacio disponible.') }
   navigator.storage?.persist?.().catch(() => {}); map?.redraw(); count(); return ok
 }
+const went = () => db.trips.filter(t => !t.plan), plans = () => db.trips.filter(t => t.plan).sort((a, b) => (key(a) || 1e9) - (key(b) || 1e9))
 const place = id => map.R[id] || map.C[id]
 const isC = p => !!p.regs, cc = p => isC(p) ? p.id : p.c
 // Un país de una sola región se trata como país completo.
@@ -55,15 +59,16 @@ function state() {
   const regions = {}, countries = {}, towns = [], seen = new Set()
   const hit = id => { const p = place(id); if (!p) return; countries[cc(p)] = 1; if (!isC(p)) regions[id] = 1 }
   for (const id in db.marks) hit(id)
-  for (const t of db.trips) for (const p of t.places) { hit(p.id); if (p.x != null && !seen.has(p.n + p.id)) { seen.add(p.n + p.id); towns.push(p) } }
+  for (const t of went()) for (const p of t.places) { hit(p.id); if (p.x != null && !seen.has(p.n + p.id)) { seen.add(p.n + p.id); towns.push(p) } }
   for (const c in db.full) if (map.C[c]) countries[c] = 2
   for (const c in countries) { const rs = map.C[c].regs; if (rs.length === 1 || rs.every(r => regions[r.id])) countries[c] = 2 }
-  return memo = { regions, countries, towns }
+  return memo = { regions, countries, towns, plans: plans().flatMap(t => t.places) }
 }
 const nReg = c => { const s = state(); return db.full[c] ? map.C[c].regs.length : map.C[c].regs.filter(r => s.regions[r.id]).length }
 const key = t => (t.y || 0) * 10000 + (t.m || 0) * 100 + (t.d || 0)
 const sorted = l => [...l].sort((a, b) => key(b) - key(a))
-const tripsAt = p => sorted(db.trips.filter(t => t.places.some(q => q.id === p.id || isC(p) && map.R[q.id]?.c === p.id)))
+const isAt = p => t => t.places.some(q => q.id === p.id || isC(p) && map.R[q.id]?.c === p.id)
+const tripsAt = p => sorted(went().filter(isAt(p))), plansAt = p => plans().filter(isAt(p))
 const fecha = (y, m, d) => [d, m && MES[m - 1], y].filter(Boolean).join(' de ')
 function when(t) {
   const { y, m, d, y2, m2, d2 } = t, a = fecha(y, m, d), b = fecha(y2, m2, d2)
@@ -79,7 +84,7 @@ const title = t => t.title || names(t).slice(0, 3).join(', ')
 function tell(p) {
   const ts = tripsAt(p), s = state(), c = cc(p), out = [], single = map.C[c].regs.length === 1
   const been = isC(p) ? s.countries[c] : s.regions[p.id] || s.countries[c] === 2
-  if (!been) return `Todavía no has ido a ${p.n}.`
+  if (!been) return `Todavía no has ido a ${p.n}.${plansAt(p).length ? ' Ya lo tienes en tus próximos viajes.' : ''}`
   if (ts.length) {
     const ys = [...new Set(ts.map(t => +t.y).filter(Boolean))].sort(), days = ts.reduce((a, t) => a + daysOf(t), 0)
     const span = ys.length > 1 ? `, entre ${ys[0]} y ${ys.at(-1)}` : ys.length ? `, en ${ts.length === 1 && ts[0].m ? MES[ts[0].m - 1] + ' de ' : ''}${ys[0]}` : ''
@@ -95,37 +100,83 @@ function tell(p) {
   return out.join(' ')
 }
 
+// Cuánto falta para un próximo viaje.
+function wait(t) {
+  if (!t.y) return 'Sin fecha todavía'
+  if (!t.d) return future(t) ? '' : t.m === ymd()[1] && t.y === ymd()[0] ? 'Es este mes' : !t.m && t.y === ymd()[0] ? 'Es este año' : '¿Ya fuiste?'
+  const utc = (y, m, d) => Date.UTC(y, m - 1, d) / 864e5, now = utc(...ymd()), n = utc(t.y, t.m, t.d) - now
+  if (n > 0) return n === 1 ? 'Falta 1 día' : `Faltan ${n.toLocaleString('es-MX')} días`
+  return n === 0 ? 'Es hoy' : t.d2 && utc(t.y2, t.m2, t.d2) >= now ? 'En curso' : '¿Ya fuiste?'
+}
+const visited = t => { const old = db.trips; db.trips = old.map(x => x.id === t.id ? { ...x, plan: false } : x); if (!save()) { db.trips = old; memo = null; return } toast('¡Listo! Ya cuenta en tu mapa.'); after(place(t.places[0]?.id)) }
+
 // ---------- Fotos ----------
 const albumUrl = s => { const m = (s || '').match(/https:\/\/[^\s<>"]+/); try { const u = new URL(m[0]); return /(^|\.)icloud\.com$/.test(u.hostname) ? u.href : null } catch { return null } }
 const albumLink = (url, text, main) => { const u = albumUrl(url); return u && h('a', { className: main ? 'btn main' : '', href: u, target: '_blank', rel: 'noopener' }, text) }
+// Un álbum privado no tiene enlace: se guarda su nombre, y el botón lo copia y abre la app Fotos.
+const albumName = s => { s = (s || '').trim(); return s && !albumUrl(s) && !/:\/\/|www\.|\.com\b/i.test(s) ? s.slice(0, 80) : null }
+const albumOk = s => albumUrl(s) || albumName(s)
+const toApp = (n, text, cls) => h('a', { className: cls, href: 'photos-redirect://', onclick: () => { navigator.clipboard?.writeText(n).then(() => toast(`Copié “${n}”. Pégalo en el buscador de Fotos.`), () => toast(`Busca “${n}” en Fotos.`)) } }, text)
+
+// Fotos elegidas de la galería: copias reducidas en IndexedDB, nunca salen del teléfono.
+const have = new Set(), thumbs = new Map()
+const pdb = (mode, run) => new Promise((ok, no) => { const o = indexedDB.open('viajes-fotos', 1); o.onupgradeneeded = () => o.result.createObjectStore('f'); o.onerror = () => no(o.error); o.onsuccess = () => { const t = o.result.transaction('f', mode), q = run(t.objectStore('f')); t.oncomplete = () => { o.result.close(); ok(q?.result) }; t.onabort = () => { o.result.close(); no(t.error) } } })
+const getPic = id => pdb('readonly', o => o.get(id))
+const url = buf => URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }))
+const dropPics = ids => { if (!ids?.length) return; for (const id of ids) { have.delete(id); const u = thumbs.get(id); if (u) URL.revokeObjectURL(u); thumbs.delete(id) } pdb('readwrite', o => { for (const id of ids) o.delete(id) }).catch(() => {}) }
+const pics = t => (t.photos || []).filter(id => have.has(id))
+async function addPic(file) {
+  const src = URL.createObjectURL(file), im = new Image()
+  try {
+    await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('formato')); im.src = src })
+    const make = async (max, q) => { const f = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, im.naturalWidth * f); c.height = Math.max(1, im.naturalHeight * f); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); c.width = c.height = 0; if (!b) throw new Error('formato'); return b.arrayBuffer() }
+    const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), rec = { big: await make(1800, .84), small: await make(360, .78) }
+    await pdb('readwrite', o => o.put(rec, id)); have.add(id); return id
+  } finally { URL.revokeObjectURL(src) }
+}
+const near = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { near.unobserve(e.target); e.target.dispatchEvent(new Event('near')) } }, { rootMargin: '300px' })
+const thumb = id => { const i = h('img', { alt: '' }); if (thumbs.has(id)) i.src = thumbs.get(id); else { i.addEventListener('near', async () => { try { if (!thumbs.has(id)) { const p = await getPic(id); if (p && !thumbs.has(id)) thumbs.set(id, url(p.small)) } i.src = thumbs.get(id) || '' } catch {} }, { once: true }); near.observe(i) } return i }
+const strip = t => { const l = pics(t); return l.length ? h('div', { className: 'strip' }, l.map((id, n) => h('button', { type: 'button', 'aria-label': `Ver foto ${n + 1} de ${l.length}`, onclick: () => viewer(l.map(id => ({ id, t })), n) }, thumb(id)))) : null }
+function viewer(list, start = 0) {
+  const d = $('ver'), urls = [], cap = h('p'), row = h('div', { className: 'slides', tabIndex: 0 })
+  const show = n => { const { t } = list[n]; cap.textContent = [title(t), when(t), `${n + 1} de ${list.length}`].filter(Boolean).join(' · ') }
+  row.append(...list.map(({ id }) => { const i = h('img', { alt: '' }), s = h('div', {}, i); s.addEventListener('near', async () => { try { const p = await getPic(id); if (p && d.open) { const u = url(p.big); urls.push(u); i.src = u } } catch {} }, { once: true }); near.observe(s); return s }))
+  let at = -1; row.onscroll = () => { const n = Math.max(0, Math.min(list.length - 1, Math.round(row.scrollLeft / row.clientWidth))); if (n !== at) show(at = n) }
+  const go = n => row.scrollTo({ left: n * row.clientWidth })
+  row.onkeydown = e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); go(at + (e.key === 'ArrowRight' ? 1 : -1)) } }
+  d.replaceChildren(row, h('div', { className: 'vtop' }, cap, h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar fotos', onclick: () => d.close() }, icon('x'))))
+  d.onclose = () => { d.replaceChildren(); urls.forEach(u => URL.revokeObjectURL(u)) }
+  d.showModal(); go(start); show(at = start); row.focus()
+}
 function photos(p) {
-  const list = new Map()
-  const put = (u, n) => { if (albumUrl(u) && !list.has(u)) list.set(u, n) }
+  const list = new Map(), own = tripsAt(p).flatMap(t => pics(t).map(id => ({ id, t }))), out = []
+  if (own.length) out.push(h('button', { className: 'btn main', onclick: () => viewer(own) }, `Ver ${pl(own.length, 'foto', 'fotos')} de ${p.n}`))
+  const put = (u, n) => { if (albumOk(u) && !list.has(u)) list.set(u, n) }
   put(db.albums[p.id], `Ver fotos de ${p.n}`)
   if (isC(p)) for (const r of p.regs) put(db.albums[r.id], `Ver fotos de ${r.n}`)
   for (const t of tripsAt(p)) put(t.album, `Fotos: ${title(t)}${t.y ? ` (${t.y})` : ''}`)
-  const out = [...list].map(([u, n], i) => albumLink(u, n, i === 0))
-  // Sin álbum enlazado: copia el nombre y abre la app Fotos para pegarlo en su buscador.
-  if (!list.size) out.push(h('a', { className: 'btn main', href: 'photos-redirect://', onclick: () => { navigator.clipboard?.writeText(p.n).then(() => toast(`Copié “${p.n}”. Pégalo en el buscador de Fotos.`), () => toast(`Busca “${p.n}” en Fotos.`)) } }, `Buscar “${p.n}” en Fotos`))
+  for (const [u, n] of list) { const main = !out.length; out.push(albumUrl(u) ? albumLink(u, n, main) : toApp(albumName(u), `Buscar álbum “${albumName(u)}” en Fotos`, main ? 'btn main' : 'btn')); }
+  for (const e of out) if (!e.className) e.className = 'btn'
+  if (!out.length) out.push(toApp(p.n, `Buscar “${p.n}” en Fotos`, 'btn main'))
   return out
 }
 function albumForm(p) {
-  const i = h('input', { id: 'alb', type: 'url', value: db.albums[p.id] || '', placeholder: 'https://www.icloud.com/sharedalbum/…' }), er = h('p', { className: 'err' })
+  const i = h('input', { id: 'alb', value: db.albums[p.id] || '', placeholder: 'Nombre del álbum' }), er = h('p', { className: 'err' })
   const box = h('form', { className: 'field', noValidate: true, onsubmit: e => {
     e.preventDefault()
     if (!i.value.trim()) delete db.albums[p.id]
-    else { const u = albumUrl(i.value); if (!u) return er.textContent = 'Ese enlace no es de iCloud. Debe empezar con https:// y ser de icloud.com.'; db.albums[p.id] = u }
+    else { const u = albumOk(i.value); if (!u) return er.textContent = 'Ese enlace no es de iCloud. Debe empezar con https:// y ser de icloud.com.'; db.albums[p.id] = u }
     if (save()) toast('Álbum guardado'); open(p)
-  } }, h('label', { htmlFor: 'alb' }, `Enlace del álbum de ${p.n}`), i, er, h('p', { className: 'soft' }, 'En Fotos, abre un álbum compartido, activa “Sitio web público” y copia el enlace. Quien tenga ese enlace podrá ver las fotos.'), h('button', { className: 'btn', style: 'margin-top:10px' }, 'Guardar enlace'))
+  } }, h('label', { htmlFor: 'alb' }, `Álbum de ${p.n}`), i, er, h('p', { className: 'soft' }, 'Escribe el nombre de tu álbum tal como está en Fotos: el botón lo copia y abre Fotos para que lo pegues en el buscador. El álbum sigue siendo privado. Si ya compartes un enlace de iCloud, también puedes pegarlo aquí.'), h('button', { className: 'btn', style: 'margin-top:10px' }, 'Guardar álbum'))
   return box
 }
 
 // ---------- Ficha del lugar ----------
 const tripCard = t => h('article', { className: 'trip' },
-  h('div', { className: 'top' }, h('div', { className: 'cal', style: tint(t.places[0]?.id), 'aria-hidden': 'true' }, t.m ? [MES[t.m - 1].slice(0, 3), h('b', {}, t.d || String(t.y).slice(2).padStart(3, '’'))] : t.y || icon('bag')), h('div', {}, h('h3', {}, title(t)),
+  h('div', { className: 'top' }, h('div', { className: 'cal', style: tint(t.places[0]?.id), 'aria-hidden': 'true' }, t.m ? [MES[t.m - 1].slice(0, 3), h('b', {}, t.d || String(t.y).slice(2).padStart(3, '’'))] : t.y || icon('bag')), h('div', {}, t.plan && wait(t) && h('div', { className: 'soon' }, wait(t)), h('h3', {}, title(t)),
   h('div', { className: 'soft' }, [when(t), daysOf(t) > 0 && pl(daysOf(t), 'día', 'días'), t.title && names(t).join(', ')].filter(Boolean).join(' · ')))),
-  t.text && h('p', {}, t.text),
-  h('div', { className: 'acts' }, albumLink(t.album, 'Ver fotos'), h('button', { className: 'link', onclick: () => edit(t) }, 'Editar')))
+  t.text && h('p', {}, t.text), strip(t),
+  h('div', { className: 'acts' }, albumLink(t.album, 'Ver álbum') || (albumName(t.album) && toApp(albumName(t.album), 'Buscar álbum', '')), t.plan && !future(t) && h('button', { className: 'link', onclick: () => visited(t) }, 'Ya fui'), h('button', { className: 'link', onclick: () => edit(t) }, 'Editar')))
 function open(p, fly) {
   if (!isC(p) && map.C[p.c].regs.length === 1) p = map.C[p.c]
   cur = p; show('mapa'); map.select(p)
@@ -142,7 +193,7 @@ function open(p, fly) {
       (db.marks[p.id] || !been) && h('button', { className: 'btn', onclick: () => toggle(db.marks, p.id) }, db.marks[p.id] ? 'Quitar marca de visitado' : 'Ya fui, sin agregar viaje'),
       isC(p) && !one && h('button', { className: 'btn', onclick: () => toggle(db.full, p.id) }, db.full[p.id] ? 'Ya no marcar todo el país' : 'Ya visité todo el país'),
       extra),
-    ts.length ? h('div', { className: 'trips' }, ts.map(tripCard)) : '')
+    ts.length || plansAt(p).length ? h('div', { className: 'trips' }, plansAt(p).map(tripCard), ts.map(tripCard)) : '')
   el.hidden = false; el.scrollTop = 0
   if (fly) map.fly(isC(p) ? p.main : p.lab, { t: 70, b: innerWidth < 760 ? el.offsetHeight - 10 : 40 })
 }
@@ -165,9 +216,10 @@ $('q').oninput = () => { if (!map) return; const l = find($('q').value); results
 $('q').onsearch = () => $('q').oninput()
 
 // ---------- Editor de viaje ----------
-function edit(trip, at, draft) {
-  const t = structuredClone(draft || trip || { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '', places: at ? [{ id: at.id }] : [], text: '', album: '' })
+function edit(trip, at, draft, plan) {
+  const t = structuredClone(draft || trip || { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '', places: at ? [{ id: at.id }] : [], text: '', album: '', plan: !!plan })
   if (t.days && t.d && !t.y2) { const e = new Date(Date.UTC(t.y, t.m - 1, t.d + +t.days - 1)); t.y2 = e.getUTCFullYear(); t.m2 = e.getUTCMonth() + 1; t.d2 = e.getUTCDate() }
+  t.photos ??= []
   const first = JSON.stringify(t), exists = db.trips.some(x => x.id === t.id), dlg = $('ed')
   const keep = () => { try { localStorage.setItem(DRAFT, JSON.stringify(t)) } catch {} }
   const inp = (k, p) => h('input', { id: 'e-' + k, value: t[k] || '', oninput: e => { t[k] = e.target.value; keep() }, ...p })
@@ -196,15 +248,33 @@ function edit(trip, at, draft) {
     results(ul, l, o => addP(o.go))
     if (!l.length && v.length > 1) { ul.replaceChildren(h('li', { style: 'padding:12px 14px' }, 'No está en la lista. Agrega primero su estado o país y vuelve a escribirlo.')); ul.hidden = false }
   } })
+  const seg = h('div', { className: 'seg', role: 'group', 'aria-label': 'Tipo de viaje' }), whereL = h('label', { htmlFor: 'e-pq' }), textL = h('label', { htmlFor: 'e-text' })
+  const paintSeg = () => {
+    seg.replaceChildren(...[[false, 'Ya fui'], [true, 'Próximo viaje']].map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(!!t.plan === v), onclick: () => { t.plan = v; keep(); paintSeg() } }, n)))
+    whereL.textContent = t.plan ? '¿A dónde vas?' : '¿A dónde fuiste?'; textL.textContent = t.plan ? 'Planes y notas' : 'Diario'
+    if ($('e-text')) $('e-text').placeholder = t.plan ? 'Vuelos, hotel, qué quieres conocer…' : 'Qué hiciste, con quién fuiste, qué comiste, qué quieres recordar…'
+  }
+  let busy = false
+  const mine = new Set(t.photos) // todo lo que pasó por el editor, para no dejar copias sueltas
+  const pgrid = h('div', { className: 'pgrid' }), pmsg = h('p', { className: 'soft', role: 'status' }), pin = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'e-pics', onchange: async () => {
+    const fs = [...pin.files]; pin.value = ''; if (!fs.length || busy) return
+    busy = true; let bad = 0, full = false
+    for (const [i, f] of fs.entries()) {
+      pmsg.textContent = `Agregando ${i + 1} de ${fs.length}…`
+      try { const id = await addPic(f); t.photos.push(id); mine.add(id); keep(); paintP() } catch (e) { if (e?.name === 'QuotaExceededError') { full = true; break } bad++ }
+    }
+    busy = false; pmsg.textContent = full ? 'Ya no hay espacio en el teléfono para más fotos.' : bad ? `No se ${bad === 1 ? 'pudo abrir 1 foto' : `pudieron abrir ${bad} fotos`}.` : ''
+  } })
+  const paintP = () => pgrid.replaceChildren(...pics(t).map((id, n) => h('button', { type: 'button', 'aria-label': `Quitar foto ${n + 1}`, onclick: () => { t.photos = t.photos.filter(x => x !== id); keep(); paintP() } }, thumb(id), h('i', {}, icon('x')))))
   const done = () => { localStorage.removeItem(DRAFT); dlg.oncancel = null; dlg.close(); dlg.replaceChildren() }
-  const cancel = () => { if ((!draft && JSON.stringify(t) === first) || confirm('¿Descartar lo que escribiste?')) done() }
+  const cancel = () => { if (busy) return; if ((!draft && JSON.stringify(t) === first) || confirm('¿Descartar los cambios de este viaje?')) { dropPics([...mine].filter(id => !(db.trips.find(x => x.id === t.id)?.photos || []).includes(id))); done() } }
   const yr = new Date().getFullYear()
   dlg.replaceChildren(h('form', { noValidate: true, onsubmit: e => {
-    e.preventDefault(); const bad = (m, id) => { er.textContent = m; $(id)?.focus() }
+    e.preventDefault(); if (busy) return; const bad = (m, id) => { er.textContent = m; $(id)?.focus() }
     if (!t.places.length) return bad('Elige al menos un lugar de la lista.', 'e-pq')
     for (const [x, cual] of [['', 'salida'], ['2', 'regreso']]) {
       const y = +t['y' + x] || null, m = t['m' + x], d = t['d' + x]
-      if (t['y' + x] && !(y >= 1900 && y <= yr + 5)) return bad(`Revisa el año de ${cual}.`, 'e-y' + x)
+      if (t['y' + x] && !(y >= 1900 && y <= yr + 20)) return bad(`Revisa el año de ${cual}.`, 'e-y' + x)
       if ((m || d) && !y) return bad(`Falta el año de ${cual}.`, 'e-y' + x)
       if (d && !m) return bad(`Falta el mes de ${cual}.`, 'e-m' + x)
       if (d && new Date(y, m - 1, d).getDate() !== d) return bad(`La fecha de ${cual} no existe.`, 'e-d' + x)
@@ -214,21 +284,24 @@ function edit(trip, at, draft) {
     const both = t.m && t.m2, days = both && t.d && t.d2
     if (t.y2 && (t.y2 - t.y || both && t.m2 - t.m || days && t.d2 - t.d) < 0) return bad('El regreso no puede ser antes de la salida.', 'e-d2')
     if (days) delete t.days
-    if (t.album?.trim()) { const u = albumUrl(t.album); if (!u) return bad('El enlace de fotos debe ser de icloud.com y empezar con https://', 'e-album'); t.album = u }
+    if (t.album?.trim()) { const u = albumOk(t.album); if (!u) return bad('El enlace del álbum debe ser de icloud.com y empezar con https://', 'e-album'); t.album = u }
     t.title = (t.title || '').trim()
+    const auto = !t.plan && future(t); if (auto) t.plan = true
     const old = db.trips; db.trips = [...old.filter(x => x.id !== t.id), t]
     if (!save()) { db.trips = old; memo = null; return }
-    done(); toast('Viaje guardado'); after(place(t.places[0].id))
+    dropPics([...mine].filter(id => !t.photos.includes(id)))
+    done(); toast(auto ? 'La salida es en el futuro: quedó en Próximos viajes.' : t.plan ? 'Próximo viaje guardado' : 'Viaje guardado'); after(place(t.places[0].id))
   } },
     h('div', { className: 'head' }, h('h1', {}, exists ? 'Editar viaje' : 'Nuevo viaje'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: cancel }, icon('x'))),
-    h('div', { className: 'field' }, h('label', { htmlFor: 'e-pq' }, '¿A dónde fuiste?'), chips, pq, ul),
+    seg, h('div', { className: 'field' }, whereL, chips, pq, ul),
     dates('', 'Salida'), dates('2', 'Regreso', 'Si no recuerdas el día o el mes, déjalos vacíos.'),
     f('title', 'Nombre del viaje', inp('title', { placeholder: 'Opcional', maxLength: 80 })),
-    f('text', 'Diario', h('textarea', { id: 'e-text', value: t.text || '', placeholder: 'Qué hiciste, con quién fuiste, qué comiste, qué quieres recordar…', oninput: e => { t.text = e.target.value; keep() } })),
-    f('album', 'Álbum de iCloud', inp('album', { type: 'url', placeholder: 'https://www.icloud.com/sharedalbum/…' }), 'Opcional. Pega el enlace de un álbum compartido con “Sitio web público” activado. Quien tenga el enlace podrá ver las fotos.'),
+    h('div', { className: 'field' }, textL, h('textarea', { id: 'e-text', value: t.text || '', oninput: e => { t.text = e.target.value; keep() } })),
+    h('div', { className: 'field' }, h('span', { className: 'lab' }, 'Fotos'), pgrid, pin, h('button', { type: 'button', className: 'btn', onclick: () => { if (!busy) pin.click() } }, 'Elegir de mi galería'), pmsg, h('p', { className: 'soft' }, 'Se guarda una copia privada en este teléfono. No se publica ni se comparte.')),
+    f('album', 'Álbum en Fotos', inp('album', { placeholder: 'Nombre del álbum' }), 'Opcional. Escribe el nombre de tu álbum privado, o pega un enlace de iCloud si ya lo compartes.'),
     er, h('button', { className: 'btn main' }, 'Guardar viaje'),
-    exists && h('button', { type: 'button', className: 'btn', onclick: () => { if (!confirm(`¿Borrar “${title(t)}”? No se puede deshacer.`)) return; db.trips = db.trips.filter(x => x.id !== t.id); save(); done(); toast('Viaje borrado'); after(cur) } }, 'Borrar viaje')))
-  paint(); dlg.oncancel = e => { e.preventDefault(); cancel() }; dlg.showModal(); dlg.scrollTop = 0; if (at) document.activeElement?.blur?.()
+    exists && h('button', { type: 'button', className: 'btn', onclick: () => { if (!confirm(`¿Borrar “${title(t)}”? No se puede deshacer.`)) return; const old = db.trips; db.trips = old.filter(x => x.id !== t.id); if (!save()) { db.trips = old; memo = null; return } dropPics([...mine]); done(); toast('Viaje borrado'); after(cur) } }, 'Borrar viaje')))
+  paintSeg(); paint(); paintP(); dlg.oncancel = e => { e.preventDefault(); cancel() }; dlg.showModal(); dlg.scrollTop = 0; if (at) document.activeElement?.blur?.()
 }
 const after = p => { if (view === 'mapa') p ? open(p, 1) : shut(); else show(view) }
 
@@ -242,20 +315,48 @@ function show(v) {
 }
 const empty = m => h('div', { className: 'empty' }, h('p', {}, m), h('button', { className: 'btn main', onclick: () => edit() }, 'Agregar mi primer viaje'))
 function diary() {
-  const out = [top('Diario')]; let y
-  if (!db.trips.length) out.push(empty('Aquí van tus viajes, del más reciente al más antiguo, con lo que quieras recordar de cada uno.'))
-  for (const t of sorted(db.trips)) { const n = t.y || 'Sin fecha'; if (n !== y) out.push(h('h2', { className: 'year' }, n)); y = n; out.push(tripCard(t)) }
+  const out = [top('Diario')], next = plans(), past = sorted(went()); let y
+  out.push(h('h2', { className: 'year' }, 'Próximos viajes'), ...next.map(tripCard), h('button', { className: 'btn', style: 'margin-top:10px', onclick: () => edit(null, null, null, true) }, 'Agregar próximo viaje'))
+  if (!past.length) out.push(h('h2', { className: 'year' }, 'Mis viajes'), empty('Aquí van tus viajes, del más reciente al más antiguo, con lo que quieras recordar de cada uno.'))
+  for (const t of past) { const n = t.y || 'Sin fecha'; if (n !== y) out.push(h('h2', { className: 'year' }, n)); y = n; out.push(tripCard(t)) }
   $('v-diario').replaceChildren(...out)
 }
+const tally = cs => { const n = cs.filter(c => c.un).length, t = cs.length - n; return [(n || !t) && pl(n, 'país', 'países'), t && pl(t, 'territorio', 'territorios')].filter(Boolean).join(' y ') }
+const CONTS = ['América del Norte', 'América del Sur', 'Europa', 'Asia', 'África', 'Oceanía']
+const pct = v => v.toLocaleString('es-MX', { maximumFractionDigits: v && v < 1 ? 2 : 1 }) + '%'
+function stats() {
+  const s = state(), all = Object.values(map.C), cs = all.filter(c => s.countries[c.id]), many = c => c.regs.length > 1
+  const done = c => s.countries[c.id] === 2 ? c.regs : c.regs.filter(r => s.regions[r.id]), sum = l => l.reduce((a, x) => a + x.geo, 0)
+  const un = cs.filter(c => c.un), towns = new Set(went().flatMap(t => t.places.filter(p => p.n).map(p => norm(p.n) + p.id)))
+  return { cs, un: un.length, unAll: all.filter(c => c.un).length, terr: cs.length - un.length,
+    world: cs.reduce((a, c) => a + sum(done(c)), 0) / sum(all) * 100,
+    regs: cs.filter(many).reduce((a, c) => a + done(c).length, 0), regsAll: all.filter(many).reduce((a, c) => a + c.regs.length, 0),
+    towns: towns.size, days: went().reduce((a, t) => a + daysOf(t), 0), vague: cs.filter(c => !done(c).length),
+    conts: CONTS.map(k => ({ k, seen: cs.some(c => c.k === k), n: un.filter(c => c.k === k).length, all: all.filter(c => c.un && c.k === k).length })) }
+}
 function places() {
-  const s = state(), cs = Object.keys(s.countries).map(c => map.C[c]).sort((a, b) => nReg(b.id) - nReg(a.id) || a.n.localeCompare(b.n, 'es'))
-  const num = (n, a, b, i, c) => h('div', { style: '--c:' + c }, h('i', {}, icon(i)), h('b', {}, n), n === 1 ? a : b), regs = cs.filter(c => c.regs.length > 1).reduce((a, c) => a + nReg(c.id), 0)
+  const s = state(), x = stats(), nf = n => n.toLocaleString('es-MX')
+  const cs = [...x.cs].sort((a, b) => nReg(b.id) - nReg(a.id) || a.n.localeCompare(b.n, 'es'))
+  const tile = (i, c, n, name, sub) => h('div', { style: '--c:' + c }, h('i', {}, icon(i)), h('b', {}, nf(n)), name, sub && h('small', {}, sub))
+  const bar = (v, c) => h('span', { className: 'bar', style: c ? '--c:' + c : '' }, h('i', { style: `width:${v}%` }))
+  const ring = document.createElement('template'); ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43"/>${x.world ? `<circle cx="50" cy="50" r="43" pathLength="100" stroke-dasharray="${x.world.toFixed(3)} 200" transform="rotate(-90 50 50)"/>` : ''}</svg>`
   const stamp = +get(BK), last = stamp ? new Date(stamp) : null
-  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: restore })
-  $('v-lugares').replaceChildren(top('Lugares'),
-    h('div', { className: 'nums' }, num(cs.length, 'país', 'países', 'globe', '#0a84ff'), num(regs, 'estado', 'estados', 'pin', '#16a673'), num(db.trips.length, 'viaje', 'viajes', 'bag', '#f08c00')),
-    cs.length ? h('div', { className: 'list' }, cs.map(c => { const all = c.regs.length, n = s.countries[c.id] === 2 ? all : nReg(c.id); return h('button', { className: 'pais', style: tint(c.id), onclick: () => open(c, 1) }, h('span', {}, h('b', {}, c.n), h('span', { className: 'soft' }, all === 1 || n === all ? 'Completo' : `${n} de ${all} ${div(c.id)}`)), h('span', { className: 'bar' }, h('i', { style: `width:${n / all * 100}%` }))) })) : empty('Todavía no hay lugares. Toca uno en el mapa o agrega un viaje.'),
-    h('div', { className: 'back' }, h('h3', {}, 'Respaldo'), h('p', {}, `Los viajes se guardan solos en este teléfono. Guarda también una copia en iCloud Drive: es lo que te permite recuperarlos si cambias de teléfono o borras la app. Incluye todos los perfiles.`), h('p', {}, last ? `Última copia: ${fecha(last.getFullYear(), last.getMonth() + 1, last.getDate())}.` : 'Todavía no has guardado ninguna copia.'),
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: restore }), seen = x.conts.filter(c => c.seen).length
+  $('v-lugares').replaceChildren(top('Resumen'),
+    h('div', { className: 'hero' }, h('div', { className: 'ring' }, ring.content, h('b', {}, pct(x.world))), h('div', {}, h('h2', {}, 'del mundo recorrido'), h('p', { className: 'soft' }, 'Suma el tamaño de los estados que visitaste. Tus ciudades cuentan dentro de su estado. No incluye la Antártida.'))),
+    x.vague.length ? h('p', { className: 'soft hint' }, `Para que ${x.vague.length === 1 ? 'cuente' : 'cuenten'} en el porcentaje, elige qué estados visitaste en ${join(x.vague.slice(0, 4).map(c => c.n))}${x.vague.length > 4 ? ' y otros' : ''}.`) : '',
+    h('div', { className: 'nums' },
+      tile('globe', '#0a84ff', x.un, x.un === 1 ? 'país' : 'países', `de ${x.unAll} · ${pct(x.un / x.unAll * 100)}${x.terr ? `, más ${pl(x.terr, 'territorio', 'territorios')}` : ''}`),
+      tile('pin', '#16a673', x.regs, x.regs === 1 ? 'estado o región' : 'estados o regiones', `de ${nf(x.regsAll)} · ${pct(x.regs / x.regsAll * 100)}`),
+      tile('city', '#c25ad6', x.towns, x.towns === 1 ? 'ciudad o pueblo' : 'ciudades y pueblos', 'registrados en tus viajes'),
+      tile('map', '#12a5bf', seen, seen === 1 ? 'continente' : 'continentes', 'de 6, América del Norte y del Sur aparte'),
+      tile('bag', '#f08c00', went().length, went().length === 1 ? 'viaje' : 'viajes', plans().length ? `y ${pl(plans().length, 'próximo', 'próximos')}` : ''),
+      tile('sun', '#7d5ce6', x.days, x.days === 1 ? 'día de viaje' : 'días de viaje', 'en viajes con salida y regreso')),
+    h('h2', { className: 'year' }, 'Países por continente'),
+    h('div', { className: 'list' }, x.conts.map(c => h('div', { className: 'pais' }, h('span', {}, h('b', {}, c.k), h('span', { className: 'soft' }, `${c.n} de ${c.all}`)), bar(c.n / c.all * 100, 'var(--btn)')))),
+    h('h2', { className: 'year' }, 'Mis países'),
+    cs.length ? h('div', { className: 'list' }, cs.map(c => { const all = c.regs.length, n = s.countries[c.id] === 2 ? all : nReg(c.id); return h('button', { className: 'pais', style: tint(c.id), onclick: () => open(c, 1) }, h('span', {}, h('b', {}, c.n), h('span', { className: 'soft' }, all === 1 || n === all ? 'Completo' : `${n} de ${all} ${div(c.id)}`)), bar(n / all * 100)) })) : empty('Todavía no hay lugares. Toca uno en el mapa o agrega un viaje.'),
+    h('div', { className: 'back' }, h('h3', {}, 'Respaldo'), h('p', {}, `Los viajes se guardan solos en este teléfono. Guarda también una copia en iCloud Drive: es lo que te permite recuperarlos si cambias de teléfono o borras la app. Incluye todos los perfiles, pero no las fotos: esas siguen en tu galería.`), h('p', {}, last ? `Última copia: ${fecha(last.getFullYear(), last.getMonth() + 1, last.getDate())}.` : 'Todavía no has guardado ninguna copia.'),
       h('div', { className: 'two' }, h('button', { className: 'btn', onclick: backup }, 'Guardar copia'), h('button', { className: 'btn', onclick: () => file.click() }, 'Recuperar copia')), file),
     h('p', { className: 'soft', style: 'margin-top:20px' }, 'Mapa: Natural Earth. Ciudades: GeoNames (CC BY 4.0).'))
 }
@@ -307,7 +408,7 @@ function pickProf(id) {
 }
 function people() {
   const row = p => { const d = p.id === prof.cur ? db : clean(get(keyOf(p.id))) || blank()
-    return h('div', { className: 'person' }, h('button', { type: 'button', className: 'go', 'aria-current': p.id === prof.cur ? 'true' : 'false', onclick: () => pickProf(p.id) }, face(p), h('span', {}, h('b', {}, nameOf(p)), h('small', { className: 'soft' }, p.id === prof.cur ? `Abierto · ${pl(d.trips.length, 'viaje', 'viajes')}` : pl(d.trips.length, 'viaje', 'viajes')))), h('button', { type: 'button', className: 'link', 'aria-label': `Editar perfil de ${nameOf(p)}`, onclick: () => profile(p) }, 'Editar')) }
+    return h('div', { className: 'person' }, h('button', { type: 'button', className: 'go', 'aria-current': p.id === prof.cur ? 'true' : 'false', onclick: () => pickProf(p.id) }, face(p), h('span', {}, h('b', {}, nameOf(p)), h('small', { className: 'soft' }, p.id === prof.cur ? `Abierto · ${pl(d.trips.filter(t => !t.plan).length, 'viaje', 'viajes')}` : pl(d.trips.filter(t => !t.plan).length, 'viaje', 'viajes')))), h('button', { type: 'button', className: 'link', 'aria-label': `Editar perfil de ${nameOf(p)}`, onclick: () => profile(p) }, 'Editar')) }
   openEd(h('form', { onsubmit: e => e.preventDefault() }, h('div', { className: 'head' }, h('h1', {}, 'Perfiles'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: closeEd }, icon('x'))),
     h('div', { className: 'list' }, prof.list.map(row)), h('button', { type: 'button', className: 'btn', onclick: () => profile() }, 'Agregar perfil'),
     h('p', { className: 'soft' }, 'Cada perfil tiene su propio mapa, diario y álbumes. Todos se guardan en este teléfono.')), closeEd)
@@ -332,14 +433,14 @@ function profile(p, first) {
       if (!confirm(`¿Borrar el perfil de ${nameOf(p)} con ${pl(d.trips.length, 'viaje', 'viajes')}? No se puede deshacer.`)) return
       const old = structuredClone(prof); prof.list = prof.list.filter(q => q.id !== p.id); if (prof.cur === p.id) prof.cur = prof.list[0].id
       if (!saveProf()) { prof = old; return }
-      localStorage.removeItem(keyOf(p.id)); mirror(); db = load(); swap(); if (view !== 'mapa') show(view); people()
+      localStorage.removeItem(keyOf(p.id)); dropPics(d.trips.flatMap(t => t.photos || [])); mirror(); db = load(); swap(); if (view !== 'mapa') show(view); people()
     } }, 'Borrar perfil')), back)
 }
 let tt; function toast(m) { $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('toast').textContent = '', 4500) }
 function count() {
   if (!map) return
-  const s = state(), c = Object.keys(s.countries).length
-  $('count').textContent = c ? `${pl(c, 'país', 'países')} · ${pl(db.trips.length, 'viaje', 'viajes')}` : 'Toca un lugar al que ya fuiste'
+  const s = state(), c = Object.values(map.C).filter(x => s.countries[x.id])
+  $('count').textContent = c.length ? `${tally(c)} · ${pl(went().length, 'viaje', 'viajes')}` : 'Toca un lugar al que ya fuiste'
 }
 function overview() {
   const s = state(), b = map.box()
@@ -353,7 +454,7 @@ $('add').onclick = () => map && edit(null, view === 'mapa' ? cur : null)
 $('zin').onclick = () => map?.zoom(1.8); $('zout').onclick = () => map?.zoom(1 / 1.8); $('zall').onclick = () => { if (map) { shut(); overview() } }
 show('mapa')
 const json = f => fetch(f).then(r => { if (!r.ok) throw r.status; return r.json() })
-Promise.all([json('data/regiones.json'), json('data/paises.json'), recover().catch(() => {})]).then(([t, p]) => {
+Promise.all([json('data/regiones.json'), json('data/paises.json'), recover().catch(() => {}), Promise.race([pdb('readonly', o => o.getAllKeys()), new Promise(r => setTimeout(r, 2000, []))]).then(l => l.forEach(id => have.add(id))).catch(() => {})]).then(([t, p]) => {
   map = makeMap($('map'), t, p, { state, onTap: x => { $('res').hidden = true; $('q').blur(); x ? open(x) : shut() } })
   $('load').hidden = true; $('who').replaceChildren(who()); mirror(); count(); overview()
   const d = get(DRAFT); if (d?.places) edit(null, null, d)

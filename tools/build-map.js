@@ -37,12 +37,15 @@ for (const f of a1.features) {
   f.properties = { id, n, c }
 }
 
+// 193 miembros de la ONU más el Vaticano y Palestina: la cuenta de "195 países". El resto son territorios.
+const ONU = new Set('AFG ALB DZA AND AGO ATG ARG ARM AUS AUT AZE BHS BHR BGD BRB BLR BEL BLZ BEN BTN BOL BIH BWA BRA BRN BGR BFA BDI CPV KHM CMR CAN CAF TCD CHL CHN COL COM COG COD CRI CIV HRV CUB CYP CZE PRK DNK DJI DMA DOM ECU EGY SLV GNQ ERI EST SWZ ETH FJI FIN FRA GAB GMB GEO DEU GHA GRC GRD GTM GIN GNB GUY HTI HND HUN ISL IND IDN IRN IRQ IRL ISR ITA JAM JPN JOR KAZ KEN KIR KWT KGZ LAO LVA LBN LSO LBR LBY LIE LTU LUX MDG MWI MYS MDV MLI MLT MHL MRT MUS MEX FSM MDA MCO MNG MNE MAR MOZ MMR NAM NRU NPL NLD NZL NIC NER NGA MKD NOR OMN PAK PLW PAN PNG PRY PER PHL POL PRT QAT KOR ROU RUS RWA KNA LCA VCT WSM SMR STP SAU SEN SRB SYC SLE SGP SVK SVN SLB SOM ZAF SDS ESP LKA SDN SUR SWE CHE SYR TJK THA TLS TGO TON TTO TUN TUR TKM TUV UGA UKR ARE GBR TZA USA URY UZB VUT VEN VNM YEM ZMB ZWE VAT PSX'.split(' '))
+const CORRIGE = { MDV: 'Asia', MUS: 'África', SYC: 'África' }
 const pais = {}
 const CONT = { Africa: 'África', Asia: 'Asia', Europe: 'Europa', 'North America': 'América del Norte', 'South America': 'América del Sur', Oceania: 'Oceanía' }
 const has = new Set(a1.features.map(f => f.properties.c)), iso = {}
 for (const { properties: p } of read('a0.json').features) {
   if (!has.has(p.ADM0_A3)) continue
-  pais[p.ADM0_A3] = { n: p.NAME_ES, k: CONT[p.CONTINENT] || 'Islas' }
+  pais[p.ADM0_A3] = { n: p.NAME_ES, k: CORRIGE[p.ADM0_A3] || CONT[p.CONTINENT] || 'Islas', ...(ONU.has(p.ADM0_A3) && { u: 1 }) }
   if (p.ISO_A2_EH !== '-99') iso[p.ISO_A2_EH] ??= p.ADM0_A3
 }
 
@@ -83,6 +86,15 @@ console.log(Object.keys(pais).length, 'países,', out.length, 'ciudades')
 req('mapshaper').applyCommands('-i a1.json -clean -dissolve id copy-fields=n,c -simplify weighted 11% keep-shapes -clean -o regiones.json format=topojson quantization=60000 id-field=id', { 'a1.json': JSON.stringify(a1) }).then(o => {
   const t = JSON.parse(o['regiones.json']); t.objects = { r: Object.values(t.objects)[0] }
   for (const g of t.objects.r.geometries) delete g.properties.id
+  // El Vaticano se pierde al simplificar: se repone como un cuadro de ~1.5 km, al final para que quede sobre Italia.
+  const gs = t.objects.r.geometries.filter(g => g.arcs), vat = a1.features.find(f => f.properties.c === 'VAT').properties
+  if (!gs.some(g => g.properties.c === 'VAT')) {
+    const { scale: [sx, sy], translate: [x0, y0] } = t.transform, X = Math.round((12.4534 - x0) / sx), Y = Math.round((41.9033 - y0) / sy)
+    const r = Math.max(1, Math.round(.009 / sx)), q = Math.max(1, Math.round(.007 / sy))
+    t.arcs.push([[X - r, Y - q], [0, 2 * q], [2 * r, 0], [0, -2 * q], [-2 * r, 0]])
+    gs.push({ type: 'Polygon', arcs: [[t.arcs.length - 1]], id: vat.id, properties: { n: vat.n, c: 'VAT' } })
+  }
+  t.objects.r.geometries = gs
   fs.writeFileSync(path.join(OUT, 'regiones.json'), JSON.stringify(t))
   console.log(t.objects.r.geometries.length, 'regiones')
 })
