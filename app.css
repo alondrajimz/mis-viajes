@@ -1,5 +1,5 @@
-:root{color-scheme:light dark;--sea:#e3eff8;--land:#fff;--line:#cbd8e2;--ink:#1d1d1f;--soft:#63636a;--bg:#f2f2f7;--card:#fff;--fill:#e9e9ee;--rule:#e2e2e7;--glass:#ffffffd9;--btn:#0071e3;--tint:#0066cc;--err:#a04a00;--c:#0071e3;--shadow:0 6px 24px #0a28461f,0 1px 3px #0a284614}
-@media(prefers-color-scheme:dark){:root{--sea:#0d1721;--land:#2a333d;--line:#44515e;--ink:#f5f5f7;--soft:#a5a5ad;--bg:#000;--card:#1c1c1e;--fill:#2c2c2e;--rule:#38383a;--glass:#1c1c1ee0;--btn:#0a75e6;--tint:#4aa3ff;--err:#ffb340;--shadow:0 6px 24px #0008}}
+:root{color-scheme:light dark;--sea:#e3eff8;--land:#fff;--line:#cbd8e2;--ink:#1d1d1f;--soft:#63636a;--bg:#f2f2f7;--card:#fff;--fill:#e9e9ee;--rule:#e2e2e7;--btn:#0071e3;--tint:#0066cc;--err:#a04a00;--c:#0071e3;--shadow:0 0 0 1px #0a284614,0 1px 2px #0a284614}
+@media(prefers-color-scheme:dark){:root{--sea:#0d1721;--land:#2a333d;--line:#44515e;--ink:#f5f5f7;--soft:#a5a5ad;--bg:#000;--card:#1c1c1e;--fill:#2c2c2e;--rule:#38383a;--btn:#0a75e6;--tint:#4aa3ff;--err:#ffb340;--shadow:0 0 0 1px #ffffff1f}}
 /* -apple-system-body sigue el tamaño de letra elegido en Ajustes del iPhone; todo lo demás va en rem. */
 @supports(font:-apple-system-body){html{font:-apple-system-body}}
 :root{--nav:calc(env(safe-area-inset-bottom) + max(50px,min(3.2rem,74px)))}
@@ -19,7 +19,7 @@ button{cursor:pointer;border:0;background:none;min-height:44px}
 button:active,.btn:active{opacity:.6}
 :focus-visible{outline:3px solid color-mix(in srgb,var(--tint) 55%,transparent);outline-offset:1px}
 svg{width:min(1.3rem,34px);height:min(1.3rem,34px);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
-.glass,#top input,#top .res,#count,#zoom,nav{background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7)}
+#top input,#top .res,#count,#zoom,nav{background:var(--card)}
 #map{width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
 #top{position:absolute;top:calc(env(safe-area-inset-top) + 10px);left:14px;right:14px;max-width:460px}
 /* 16px mínimo: con menos, Safari acerca la pantalla al escribir. */
@@ -40,7 +40,7 @@ nav button{display:grid;justify-items:center;align-content:center;gap:2px;font-s
 nav [aria-current]{color:var(--tint)}
 #add{order:3;background:var(--btn);color:#fff;border-radius:50%;width:44px;height:44px;align-self:center;justify-self:center}#add svg{stroke-width:2.2}
 nav [data-v=diario]{order:1}nav [data-v=lugares]{order:2}
-#sheet{position:fixed;left:0;right:0;bottom:calc(var(--nav) - 1px);max-height:56%;overflow:auto;overscroll-behavior:contain;background:var(--bg);border-radius:26px 26px 0 0;padding:22px 18px;box-shadow:0 -6px 30px #0a284626;z-index:5}
+#sheet{position:fixed;left:0;right:0;bottom:calc(var(--nav) - 1px);max-height:56%;overflow:auto;overscroll-behavior:contain;background:var(--bg);border-radius:26px 26px 0 0;padding:22px 18px;box-shadow:0 -1px 0 var(--rule);z-index:5}
 @media(min-width:760px){#sheet{left:14px;right:auto;width:400px;bottom:calc(var(--nav) + 14px);max-height:70%;border-radius:26px;box-shadow:var(--shadow)}}
 @media(prefers-reduced-motion:no-preference){#sheet{animation:up .32s cubic-bezier(.2,.9,.3,1)}@keyframes up{from{transform:translateY(60px);opacity:0}}}
 .head{display:flex;align-items:start;gap:12px;justify-content:space-between}
@@ -81,7 +81,7 @@ dialog form{max-width:600px;margin:auto;padding:calc(env(safe-area-inset-top) + 
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.chips:empty{display:none}
 .chips button{background:color-mix(in srgb,var(--c) 17%,var(--card));color:color-mix(in srgb,var(--c) 55%,var(--ink));border-radius:22px;padding:4px 15px;font-weight:600;text-align:left}
 .err{color:var(--err);font-weight:600}
-#toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 12px);background:#1d1d1ff2;color:#fff;padding:11px 20px;border-radius:24px;width:max-content;max-width:88vw;z-index:9;text-align:center;font-size:.84rem;font-weight:500;box-shadow:var(--shadow)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 12px);background:#1d1d1f;color:#fff;padding:11px 20px;border-radius:24px;width:max-content;max-width:88vw;z-index:9;text-align:center;font-size:.84rem;font-weight:500;box-shadow:var(--shadow)}
 #toast:empty{display:none}
 .row{display:flex;gap:8px;align-items:center}.row input{flex:1}#who:empty{display:none}
 .who{padding:0;flex:none;width:44px;height:44px;display:grid;place-items:center}
