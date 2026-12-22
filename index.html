@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Mis viajes</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Mapa y diario de mis viajes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mis viajes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#e3eff8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1721" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main>
+  <section id="v-mapa">
+    <canvas id="map" aria-label="Mapa de los lugares visitados. También puedes usar el buscador."></canvas>
+    <div id="top">
+      <input id="q" type="search" placeholder="Buscar ciudad, estado o país" autocomplete="off" aria-label="Buscar lugar">
+      <ul id="res" class="res" hidden></ul>
+      <p id="count"></p>
+    </div>
+    <div id="zoom">
+      <button id="zin" aria-label="Acercar">+</button><button id="zout" aria-label="Alejar">−</button><button id="zall" aria-label="Ver todos mis lugares"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    </div>
+    <p id="load">Cargando el mapa…</p>
+  </section>
+  <section id="v-diario" class="page" hidden></section>
+  <section id="v-lugares" class="page" hidden></section>
+</main>
+<aside id="sheet" hidden aria-live="polite"></aside>
+<nav>
+  <button data-v="mapa"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Mapa</button>
+  <button id="add" aria-label="Agregar viaje"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button data-v="diario"><svg viewBox="0 0 24 24"><path d="M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM5 18a2 2 0 012-2h12M9 8h6"/></svg>Diario</button>
+  <button data-v="lugares"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z"/></svg>Lugares</button>
+</nav>
+<dialog id="ed"></dialog>
+<p id="toast" role="status"></p>
+<script src="vendor/topojson-client.min.js"></script>
+<script src="map.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
