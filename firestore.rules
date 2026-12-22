@@ -1,0 +1,20 @@
+rules_version = '2';
+// Solo entra quien tenga cuenta y haya escrito el código de la familia.
+// El código real NO va en este repositorio: se pone al pegar las reglas en Firebase.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function miembro() {
+      return request.auth != null && exists(/databases/$(db)/documents/miembros/$(request.auth.uid));
+    }
+    match /miembros/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['codigo'])
+        && request.resource.data.codigo == 'PON_AQUI_EL_CODIGO';
+    }
+    match /perfiles/{id} { allow read, write: if miembro(); }
+    match /viajes/{id} { allow read, write: if miembro(); }
+    match /minis/{id} { allow get, write: if miembro(); }
+    match /fotos/{id} { allow get, write: if miembro(); }
+  }
+}

@@ -7,12 +7,12 @@ const DIV = {}
 for (const [n, l] of Object.entries({ estados: 'MEX USA BRA VEN IND AUS DEU AUT NGA MYS', provincias: 'ARG CAN CHN CUB CRI ECU PAN DOM TUR ZAF NLD BEL THA IDN', departamentos: 'COL PER BOL PRY URY GTM HND SLV NIC HTI', prefecturas: 'JPN', cantones: 'CHE' })) for (const c of l.split(' ')) DIV[c] = n
 const div = c => DIV[c] || 'regiones'
 const join = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + (/^h?i/i.test(norm(l.at(-1))) ? ' e ' : ' y ') + l.at(-1)
-const ICON = { cup: 'M7 4h10v5a5 5 0 01-10 0zM7 5H4c0 4 1.5 5 3.5 5M17 5h3c0 4-1.5 5-3.5 5M12 14v4M8 20h8M10 18h4', home: 'M4 11l8-7 8 7M6 10v10h12V10', ok: 'M5 12.5l4.5 4.5L19 7.5', city: 'M4 20V9l6-3v14M10 20V4h10v16M3 20h18M14 8h2M14 12h2M14 16h2', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19', x: 'M5 5l14 14M19 5L5 19', pin: 'M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', globe: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', bag: 'M5 8h14v12H5zM9 8V4h6v4M9 12v4M15 12v4' }
+const ICON = { cloud: 'M7 18.5a4.5 4.5 0 01-.5-9 6 6 0 0111.5 1.5 3.8 3.8 0 01-.5 7.5z', cup: 'M7 4h10v5a5 5 0 01-10 0zM7 5H4c0 4 1.5 5 3.5 5M17 5h3c0 4-1.5 5-3.5 5M12 14v4M8 20h8M10 18h4', home: 'M4 11l8-7 8 7M6 10v10h12V10', ok: 'M5 12.5l4.5 4.5L19 7.5', city: 'M4 20V9l6-3v14M10 20V4h10v16M3 20h18M14 8h2M14 12h2M14 16h2', map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', sun: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19', x: 'M5 5l14 14M19 5L5 19', pin: 'M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', globe: 'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', bag: 'M5 8h14v12H5zM9 8V4h6v4M9 12v4M15 12v4' }
 const icon = n => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`; return t.content.firstChild }
 const tint = id => { const p = place(id); return `--c:${p ? map.C[cc(p)].color : 'var(--btn)'}` }
 const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`
 
-// ---------- Datos: viven solo en este teléfono ----------
+// ---------- Datos: viven en este teléfono; si hay cuenta de familia, cloud.js los sincroniza ----------
 // viaje: {id,title,places:[{id: región o país, n?,x?,y?}],y,m,d (salida),y2,m2,d2 (regreso),text,album}; los primeros viajes traen days en vez de regreso
 const blank = () => ({ trips: [], marks: {}, full: {}, albums: {} })
 // Próximo viaje: t.plan. Uno con salida futura siempre lo es; no cuenta como visitado.
@@ -37,13 +37,59 @@ const me = () => prof.list.find(p => p.id === prof.cur)
 const load = () => clean(get(keyOf(prof.cur))) || blank()
 // Segunda copia automática en IndexedDB, por si iOS vacía localStorage.
 const idb = (mode, run) => new Promise((ok, no) => { const o = indexedDB.open('viajes', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onerror = () => no(o.error); o.onsuccess = () => { const t = o.result.transaction('kv', mode), q = run(t.objectStore('kv')); t.oncomplete = () => { o.result.close(); ok(q.result) }; t.onabort = () => { o.result.close(); no(t.error) } } })
-const mirror = () => { try { const all = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('viajes.') && k !== DRAFT) all[k] = localStorage.getItem(k) } idb('readwrite', o => o.put(all, 'todo')).catch(() => {}) } catch {} }
+const mirror = () => { copyAll(); cloud.touch() }
+const copyAll = () => { try { const all = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('viajes.') && k !== DRAFT) all[k] = localStorage.getItem(k) } idb('readwrite', o => o.put(all, 'todo')).catch(() => {}) } catch {} }
 async function recover() {
   if (localStorage.getItem(PK) || localStorage.getItem(KEY)) return
   const all = await Promise.race([idb('readonly', o => o.get('todo')), new Promise(r => setTimeout(r, 1500))])
   if (!all) return
   for (const k in all) localStorage.setItem(k, all[k])
-  prof = okProf(get(PK)); db = load(); memo = null
+  prof = okProf(get(PK)); db = load(); memo = null; nube = get(NK)
+}
+const NK = 'viajes.nube', SK = 'viajes.sinnube' // {base: último estado confirmado por la nube, up: fotos ya subidas}
+let nube = get(NK), link = null
+const keepNube = () => { try { localStorage.setItem(NK, JSON.stringify(nube)); copyAll() } catch { toast('No se pudo guardar en este teléfono. Revisa el espacio disponible.') } }
+const cloud = makeCloud({
+  read, write, busy: () => $('ed').open && !!$('ed').querySelector('input,textarea'), // no cambiar datos bajo un formulario abierto
+  base: () => nube?.base, setBase: b => { nube.base = b; keepNube() },
+  changed: () => { const e = $('nube'); if (e) e.textContent = cloudSay() },
+  nextPic: () => { const up = new Set(nube?.up); return allPics().find(id => have.has(id) && !up.has(id)) },
+  pic: id => getPic(id), sent: id => { if (nube && !nube.up.includes(id)) { nube.up.push(id); keepNube() } }, fit
+})
+const allPics = () => prof.list.flatMap(p => dbOf(p.id).trips.flatMap(t => t.photos || []))
+// Todo lo del teléfono en el formato de la nube. null = algo no se puede leer: mejor no sincronizar que borrar de más.
+function read() {
+  const o = { perfiles: {}, viajes: {} }
+  for (const p of prof.list) {
+    const raw = localStorage.getItem(keyOf(p.id)), was = nube?.base?.perfiles[p.id]
+    if (raw == null && was && (Object.keys(was.marks || {}).length || was.home || Object.values(nube.base.viajes).some(t => t.who.includes(p.id)))) return null
+    const d = raw == null ? blank() : clean(get(keyOf(p.id))); if (!d) return null
+    const { trips, ...rest } = d; o.perfiles[p.id] = { name: p.name, color: p.color, ...rest }
+    for (const t of trips) (o.viajes[t.id] ??= { ...t, who: [] }).who.push(p.id)
+  }
+  return JSON.parse(JSON.stringify(o))
+}
+function write(o, open = prof.cur) {
+  const pos = id => { const i = prof.list.findIndex(p => p.id === id); return i < 0 ? 1e6 : i }
+  const ids = Object.keys(o.perfiles).sort((a, b) => pos(a) - pos(b) || (a < b ? -1 : 1))
+  const np = okProf({ cur: open, list: ids.map(id => ({ id, name: o.perfiles[id].name, color: o.perfiles[id].color })) }), old = allPics()
+  const next = np.list.map(p => { const { name, color, ...rest } = o.perfiles[p.id]; return [keyOf(p.id), JSON.stringify({ ...rest, trips: Object.values(o.viajes).filter(t => t.who.includes(p.id)).map(({ who, ...t }) => t) })] })
+  next.push([PK, JSON.stringify(np)])
+  const gone = prof.list.filter(p => !np.list.some(q => q.id === p.id)).map(p => keyOf(p.id)), back = [...next.map(x => x[0]), ...gone].map(k => [k, localStorage.getItem(k)])
+  try { for (const [k, v] of next) localStorage.setItem(k, v); for (const k of gone) localStorage.removeItem(k) } catch {
+    for (const [k, v] of back) try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch {}
+    toast('No se pudo guardar en este teléfono. Revisa el espacio disponible.'); return false
+  }
+  prof = np; db = load(); memo = null; mirror()
+  const now = new Set(allPics()); forget(old.filter(id => !now.has(id))); refresh(); return true
+}
+// Repinta lo que se está viendo sin mover el scroll ni borrar lo que se esté escribiendo.
+function refresh() {
+  if (!map) return
+  $('who').replaceChildren(who()); count(); map.redraw()
+  const el = $(view === 'mapa' ? 'sheet' : 'v-' + view), y = el.scrollTop
+  if (view !== 'mapa') show(view); else if (cur && !el.hidden && !$('alb')) open(cur); else return
+  el.scrollTop = y
 }
 let db = load(), map, cities = null, cur = null, view = 'mapa', memo = null
 const save = () => {
@@ -139,29 +185,41 @@ const albumName = s => { s = (s || '').trim(); return s && !albumUrl(s) && !/:\/
 const albumOk = s => albumUrl(s) || albumName(s)
 const toApp = (n, text, cls) => h('a', { className: cls, href: 'photos-redirect://', onclick: () => { navigator.clipboard?.writeText(n).then(() => toast(`Copié “${n}”. Pégalo en el buscador de Fotos.`), () => toast(`Busca “${n}” en Fotos.`)) } }, text)
 
-// Fotos elegidas de la galería: copias reducidas en IndexedDB, nunca salen del teléfono.
+// Fotos elegidas de la galería: copias reducidas en IndexedDB; solo salen del teléfono hacia la nube de la familia.
 const have = new Set(), thumbs = new Map()
 const pdb = (mode, run) => new Promise((ok, no) => { const o = indexedDB.open('viajes-fotos', 1); o.onupgradeneeded = () => o.result.createObjectStore('f'); o.onerror = () => no(o.error); o.onsuccess = () => { const t = o.result.transaction('f', mode), q = run(t.objectStore('f')); t.oncomplete = () => { o.result.close(); ok(q?.result) }; t.onabort = () => { o.result.close(); no(t.error) } } })
 const getPic = id => pdb('readonly', o => o.get(id))
 const url = buf => URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }))
-const dropPics = ids => { const used = new Set(prof.list.flatMap(p => dbOf(p.id).trips.flatMap(t => t.photos || []))); ids = (ids || []).filter(id => !used.has(id)); if (!ids.length) return; for (const id of ids) { have.delete(id); const u = thumbs.get(id); if (u) URL.revokeObjectURL(u); thumbs.delete(id) } pdb('readwrite', o => { for (const id of ids) o.delete(id) }).catch(() => {}) }
-const pics = t => (t.photos || []).filter(id => have.has(id))
+const dropPics = ids => { const used = new Set(prof.list.flatMap(p => dbOf(p.id).trips.flatMap(t => t.photos || []))); ids = (ids || []).filter(id => !used.has(id)); if (nube) for (const id of ids) if (nube.up.includes(id)) cloud.dropPic(id); forget(ids) }
+const forget = ids => { if (!ids.length) return; for (const id of ids) { have.delete(id); const u = thumbs.get(id); if (u) URL.revokeObjectURL(u); thumbs.delete(id) } pdb('readwrite', o => { for (const id of ids) o.delete(id) }).catch(() => {}) }
+const pics = t => (t.photos || []).filter(id => nube || have.has(id))
+// Foto local o, si la agregó otra persona, de la nube (y se queda guardada aquí).
+async function seePic(id, k) {
+  let p = await getPic(id); if (p?.[k] || !nube) return p?.[k]
+  await link; const buf = await cloud.fetchPic(id, k === 'big'); if (!buf) return p?.small
+  p = { ...await getPic(id), [k]: buf }; pdb('readwrite', o => o.put(p, id)).then(() => { have.add(id); if (nube && !nube.up.includes(id)) { nube.up.push(id); keepNube() } }).catch(() => {}); return buf
+}
+const jpeg = async (im, max, q) => { const f = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, im.naturalWidth * f); c.height = Math.max(1, im.naturalHeight * f); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); c.width = c.height = 0; if (!b) throw new Error('formato'); return b.arrayBuffer() }
+async function fit(buf) { // la nube admite 1 MB por foto
+  if (buf.byteLength < 9e5) return buf
+  const src = url(buf), im = new Image(); im.src = src
+  try { await im.decode(); for (const [m, q] of [[1600, .76], [1400, .66], [1100, .55]]) { const b = await jpeg(im, m, q); if (b.byteLength < 9e5) return b } return jpeg(im, 800, .5) } finally { URL.revokeObjectURL(src) }
+}
 async function addPic(file) {
   const src = URL.createObjectURL(file), im = new Image()
   try {
     await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('formato')); im.src = src })
-    const make = async (max, q) => { const f = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, im.naturalWidth * f); c.height = Math.max(1, im.naturalHeight * f); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); c.width = c.height = 0; if (!b) throw new Error('formato'); return b.arrayBuffer() }
-    const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), rec = { big: await make(1800, .84), small: await make(360, .78) }
+    const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), rec = { big: await jpeg(im, 1600, .8), small: await jpeg(im, 360, .78) }
     await pdb('readwrite', o => o.put(rec, id)); have.add(id); return id
   } finally { URL.revokeObjectURL(src) }
 }
 const near = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { near.unobserve(e.target); e.target.dispatchEvent(new Event('near')) } }, { rootMargin: '300px' })
-const thumb = id => { const i = h('img', { alt: '' }); if (thumbs.has(id)) i.src = thumbs.get(id); else { i.addEventListener('near', async () => { try { if (!thumbs.has(id)) { const p = await getPic(id); if (p && !thumbs.has(id)) thumbs.set(id, url(p.small)) } i.src = thumbs.get(id) || '' } catch {} }, { once: true }); near.observe(i) } return i }
+const thumb = id => { const i = h('img', { alt: '' }); if (thumbs.has(id)) i.src = thumbs.get(id); else { i.addEventListener('near', async () => { try { if (!thumbs.has(id)) { const p = await seePic(id, 'small'); if (p && !thumbs.has(id)) thumbs.set(id, url(p)) } if (thumbs.has(id)) i.src = thumbs.get(id) } catch {} }, { once: true }); near.observe(i) } return i }
 const strip = t => { const l = pics(t); return l.length ? h('div', { className: 'strip' }, l.map((id, n) => h('button', { type: 'button', 'aria-label': `Ver foto ${n + 1} de ${l.length}`, onclick: () => viewer(l.map(id => ({ id, t })), n) }, thumb(id)))) : null }
 function viewer(list, start = 0) {
   const d = $('ver'), urls = [], cap = h('p'), row = h('div', { className: 'slides', tabIndex: 0 })
   const show = n => { const { t } = list[n]; cap.textContent = [title(t), when(t), `${n + 1} de ${list.length}`].filter(Boolean).join(' · ') }
-  row.append(...list.map(({ id }) => { const i = h('img', { alt: '' }), s = h('div', {}, i); s.addEventListener('near', async () => { try { const p = await getPic(id); if (p && d.open) { const u = url(p.big); urls.push(u); i.src = u } } catch {} }, { once: true }); near.observe(s); return s }))
+  row.append(...list.map(({ id }) => { const i = h('img', { alt: '' }), s = h('div', {}, i); s.addEventListener('near', async () => { try { const p = await seePic(id, 'big'); if (p && d.open) { const u = url(p); urls.push(u); i.src = u } } catch {} }, { once: true }); near.observe(s); return s }))
   let at = -1; row.onscroll = () => { const n = Math.max(0, Math.min(list.length - 1, Math.round(row.scrollLeft / row.clientWidth))); if (n !== at) show(at = n) }
   const go = n => row.scrollTo({ left: n * row.clientWidth })
   row.onkeydown = e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); go(at + (e.key === 'ArrowRight' ? 1 : -1)) } }
@@ -325,7 +383,7 @@ function edit(trip, at, draft, plan) {
     dates('', 'Salida'), dates('2', 'Regreso', 'Si no recuerdas el día o el mes, déjalos vacíos.'),
     f('title', 'Nombre del viaje', inp('title', { placeholder: 'Opcional', maxLength: 80 })),
     h('div', { className: 'field' }, textL, h('textarea', { id: 'e-text', value: t.text || '', oninput: e => { t.text = e.target.value; keep() } })),
-    h('div', { className: 'field' }, h('span', { className: 'lab' }, 'Fotos'), pgrid, pin, h('button', { type: 'button', className: 'btn', onclick: () => { if (!busy) pin.click() } }, 'Elegir de mi galería'), pmsg, h('p', { className: 'soft' }, 'Se guarda una copia privada en este teléfono. No se publica ni se comparte.')),
+    h('div', { className: 'field' }, h('span', { className: 'lab' }, 'Fotos'), pgrid, pin, h('button', { type: 'button', className: 'btn', onclick: () => { if (!busy) pin.click() } }, 'Elegir de mi galería'), pmsg, h('p', { className: 'soft' }, nube ? 'Se guarda una copia aquí y en la nube de tu familia. Solo la ven ustedes.' : 'Se guarda una copia privada en este teléfono. No se publica ni se comparte.')),
     f('album', 'Álbum en Fotos', inp('album', { placeholder: 'Nombre del álbum' }), 'Opcional. Escribe el nombre de tu álbum privado, o pega un enlace de iCloud si ya lo compartes.'),
     er, h('button', { className: 'btn main' }, 'Guardar viaje'),
     exists && had.length > 1 && h('button', { type: 'button', className: 'btn', onclick: () => remove(had.filter(id => id !== prof.cur), `¿Quitar “${title(t)}” solo del perfil de ${nameOf(me())}? Los demás lo conservan.`) }, 'Quitar solo de mi perfil'),
@@ -411,7 +469,7 @@ function homePick() {
     if (!l.length && q.value.trim().length > 1) { ul.replaceChildren(h('li', { style: 'padding:12px 14px' }, 'No está en la lista. Busca tu estado.')); ul.hidden = false }
   } })
   openEd(h('form', { onsubmit: e => { e.preventDefault(); ul.querySelector('button')?.click() } }, h('div', { className: 'head' }, h('h1', {}, '¿Dónde vives?'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: back }, icon('x'))),
-    h('div', { className: 'field' }, h('label', { htmlFor: 'h-q' }, 'Busca tu ciudad'), q, ul, h('p', { className: 'soft' }, 'Sale en el mapa con una casita y su estado cuenta como visitado. Solo se guarda en este teléfono.')),
+    h('div', { className: 'field' }, h('label', { htmlFor: 'h-q' }, 'Busca tu ciudad'), q, ul, h('p', { className: 'soft' }, 'Sale en el mapa con una casita y su estado cuenta como visitado.' + (nube ? ' Solo lo ve tu familia.' : ' Solo se guarda en este teléfono.'))),
     db.home ? h('button', { type: 'button', className: 'btn', onclick: () => set(null) }, `Quitar ${db.home.n || place(db.home.id)?.n || 'mi casa'}`) : h('button', { type: 'button', className: 'btn', onclick: back }, 'Ahora no')), back)
 }
 function places() {
@@ -436,7 +494,7 @@ function places() {
     h('div', { className: 'list' }, x.conts.map(c => h('div', { className: 'pais' }, h('span', {}, h('b', {}, c.k), h('span', { className: 'soft' }, `${c.n} de ${c.all}`)), bar(c.n / c.all * 100, 'var(--btn)')))),
     h('h2', { className: 'year' }, 'Mis países'),
     cs.length ? h('div', { className: 'list' }, cs.map(c => { const all = c.regs.length, n = s.countries[c.id] === 2 ? all : nReg(c.id); return h('button', { className: 'pais', style: tint(c.id), onclick: () => open(c, 1) }, h('span', {}, h('b', {}, c.n), h('span', { className: 'soft' }, all === 1 || n === all ? 'Completo' : `${n} de ${all} ${div(c.id)}`)), bar(n / all * 100)) })) : empty('Todavía no hay lugares. Toca uno en el mapa o agrega un viaje.'),
-    h('div', { className: 'back' }, h('h3', {}, 'Respaldo'), h('p', {}, `Los viajes se guardan solos en este teléfono. Guarda también una copia en iCloud Drive: es lo que te permite recuperarlos si cambias de teléfono o borras la app. Incluye todos los perfiles, pero no las fotos: esas siguen en tu galería.`), h('p', {}, last ? `Última copia: ${fecha(last.getFullYear(), last.getMonth() + 1, last.getDate())}.` : 'Todavía no has guardado ninguna copia.'),
+    h('div', { className: 'back' }, h('h3', {}, 'Respaldo'), h('p', {}, nube ? 'Los viajes y las fotos se guardan solos en este teléfono y en la nube de tu familia. Si quieres, guarda además una copia en tu iCloud Drive. Incluye todos los perfiles, pero no las fotos.' : `Los viajes se guardan solos en este teléfono. Guarda también una copia en iCloud Drive: es lo que te permite recuperarlos si cambias de teléfono o borras la app. Incluye todos los perfiles, pero no las fotos: esas siguen en tu galería.`), h('p', {}, last ? `Última copia: ${fecha(last.getFullYear(), last.getMonth() + 1, last.getDate())}.` : 'Todavía no has guardado ninguna copia.'),
       h('div', { className: 'two' }, h('button', { className: 'btn', onclick: backup }, 'Guardar copia'), h('button', { className: 'btn', onclick: () => file.click() }, 'Recuperar copia')), file),
     h('p', { className: 'soft', style: 'margin-top:20px' }, 'Mapa: Natural Earth. Ciudades: GeoNames (CC BY 4.0).'))
 }
@@ -452,13 +510,13 @@ async function restore(e) {
   let o = null; try { o = JSON.parse(await f.text()) } catch {}
   const old = clean(o), has = d => d.trips.length || Object.keys(d.marks).length || Object.keys(d.full).length
   if (old) { // copia de antes de los perfiles: entra en el perfil abierto
-    if (has(db) && !confirm(`La copia tiene ${pl(old.trips.length, 'viaje', 'viajes')}. ¿Reemplazar lo que hay en el perfil de ${nameOf(me())}?`)) return
+    if (has(db) && !confirm(`La copia tiene ${pl(old.trips.length, 'viaje', 'viajes')}. ¿Reemplazar lo que hay en el perfil de ${nameOf(me())}${nube ? ', para toda la familia' : ''}?`)) return
     const prev = db; db = old; if (!save()) { db = prev; memo = null; return }
     toast('Copia recuperada'); return show('lugares')
   }
   if (!o?.datos || !Array.isArray(o.perfiles?.list) || !o.perfiles.list.length) return toast('Ese archivo no es una copia de Mis viajes.')
   const np = okProf(o.perfiles), data = np.list.map(p => [p.id, clean(o.datos[p.id]) || blank()]), n = data.reduce((a, [, d]) => a + d.trips.length, 0)
-  if ((prof.list.length > 1 || has(db)) && !confirm(`La copia tiene ${pl(np.list.length, 'perfil', 'perfiles')} y ${pl(n, 'viaje', 'viajes')}. ¿Reemplazar todo lo que hay en este teléfono?`)) return
+  if ((prof.list.length > 1 || has(db)) && !confirm(`La copia tiene ${pl(np.list.length, 'perfil', 'perfiles')} y ${pl(n, 'viaje', 'viajes')}. ¿Reemplazar todo lo que hay ${nube ? 'en la nube, para toda la familia' : 'en este teléfono'}?`)) return
   const prev = prof.list.map(p => [keyOf(p.id), localStorage.getItem(keyOf(p.id))]).concat([[PK, localStorage.getItem(PK)]])
   try {
     for (const [k] of prev) localStorage.removeItem(k)
@@ -491,7 +549,8 @@ function people() {
     return h('div', { className: 'person' }, h('button', { type: 'button', className: 'go', 'aria-current': p.id === prof.cur ? 'true' : 'false', onclick: () => pickProf(p.id) }, face(p), h('span', {}, h('b', {}, nameOf(p)), h('small', { className: 'soft' }, p.id === prof.cur ? `Abierto · ${pl(d.trips.filter(t => !t.plan).length, 'viaje', 'viajes')}` : pl(d.trips.filter(t => !t.plan).length, 'viaje', 'viajes')))), h('button', { type: 'button', className: 'link', 'aria-label': `Editar perfil de ${nameOf(p)}`, onclick: () => profile(p) }, 'Editar')) }
   openEd(h('form', { onsubmit: e => e.preventDefault() }, h('div', { className: 'head' }, h('h1', {}, 'Perfiles'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: closeEd }, icon('x'))),
     h('div', { className: 'list' }, prof.list.map(row)), h('button', { type: 'button', className: 'btn', onclick: () => profile() }, 'Agregar perfil'),
-    h('p', { className: 'soft' }, 'Cada perfil tiene su propio mapa, diario y álbumes. Todos se guardan en este teléfono.')), closeEd)
+    h('button', { type: 'button', className: 'mini fam', onclick: () => family() }, h('i', { className: 'cup', style: '--c:#0a84ff' }, icon('cloud')), h('span', {}, h('b', {}, nube ? 'Mi familia' : 'Compartir con mi familia'), h('small', { className: 'soft', id: 'nube' }, cloudSay()))),
+    h('p', { className: 'soft' }, 'Cada perfil tiene su propio mapa, diario y álbumes.')), closeEd)
 }
 function profile(p, first) {
   let color = p?.color || TONES.find(c => !prof.list.some(q => q.color === c)) || TONES[0]
@@ -511,12 +570,88 @@ function profile(p, first) {
     p && !first && p.id === prof.cur && h('button', { type: 'button', className: 'btn', onclick: homePick }, db.home ? 'Cambiar dónde vivo' : 'Marcar dónde vivo'),
     p && !first && prof.list.length > 1 && h('button', { type: 'button', className: 'btn', onclick: () => {
       const d = clean(get(keyOf(p.id))) || blank()
-      if (!confirm(`¿Borrar el perfil de ${nameOf(p)} con ${pl(d.trips.length, 'viaje', 'viajes')}? No se puede deshacer.`)) return
+      if (!confirm(`¿Borrar el perfil de ${nameOf(p)} con ${pl(d.trips.length, 'viaje', 'viajes')}${nube ? ', para toda la familia' : ''}? No se puede deshacer.`)) return
       const old = structuredClone(prof); prof.list = prof.list.filter(q => q.id !== p.id); if (prof.cur === p.id) prof.cur = prof.list[0].id
       if (!saveProf()) { prof = old; return }
       localStorage.removeItem(keyOf(p.id)); db = load(); dropPics(d.trips.flatMap(t => t.photos || [])); mirror(); swap(); if (view !== 'mapa') show(view); people()
     } }, 'Borrar perfil')), back)
 }
+
+// ---------- Familia: misma información en todos los teléfonos ----------
+const cloudSay = () => !nube ? 'Todos ven lo mismo, cada quien en su teléfono' : cloud.state === 'out' ? 'Vuelve a entrar para sincronizar' : cloud.state === 'error' ? 'No se pudo sincronizar. Toca para reintentar' : !navigator.onLine ? 'Sin conexión. Se subirá al volver' : cloud.state === 'ok' ? 'Al día en todos los teléfonos' : cloud.state === 'saving' ? 'Guardando en la nube…' : 'Conectando…'
+const connect = () => link = cloud.boot().then(u => { if (!u) { cloud.state = 'out'; return } return Promise.race([cloud.listen().catch(() => {}), new Promise(r => setTimeout(r, 8000))]) }).catch(() => {})
+const oops = e => ({ 'auth/invalid-credential': 'El correo o la contraseña no coinciden.', 'auth/wrong-password': 'El correo o la contraseña no coinciden.', 'auth/user-not-found': 'El correo o la contraseña no coinciden.', 'auth/email-already-in-use': 'Ya hay una cuenta con ese correo. Elige “Ya tengo cuenta”.', 'auth/invalid-email': 'Revisa el correo.', 'auth/missing-email': 'Escribe tu correo.', 'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.', 'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos.', 'auth/network-request-failed': 'No hay conexión. Inténtalo otra vez.', 'auth/user-disabled': 'Esa cuenta está desactivada.', unavailable: 'No hay conexión. Inténtalo otra vez.' })[e?.code] || (e?.message === 'red' ? 'No hay conexión. Inténtalo otra vez.' : 'No se pudo conectar. Inténtalo otra vez.')
+const codeOf = s => s.toUpperCase().replace(/[^A-Z0-9]/g, ''), codeShow = c => (c || '').replace(/(.{4})(?=.)/g, '$1-')
+function family(first, step = nube && cloud.state !== 'out' ? 'in' : 'form', isNew = !nube) {
+  const back = () => { if (first) { try { localStorage.setItem(SK, '1') } catch {} closeEd(); welcome() } else people() }
+  const er = h('p', { className: 'err', role: 'alert' }), head = t => h('div', { className: 'head' }, h('h1', {}, t), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: back }, icon('x')))
+  const box = (id, lab, p, hint) => h('div', { className: 'field' }, h('label', { htmlFor: id }, lab), h('input', { id, ...p }), hint && h('p', { className: 'soft' }, hint))
+  const codeBox = () => box('c-code', 'Código de la familia', { autocomplete: 'off', autocapitalize: 'characters', placeholder: 'XXXX-XXXX-XXXX' }, 'Te lo pasa quien te invitó.')
+  const go = h('button', { className: 'btn main' }), run = (text, fn) => { go.textContent = text; return async e => { e.preventDefault(); if (go.disabled) return; go.disabled = true; go.textContent = 'Un momento…'; er.textContent = ''; try { await fn() } catch (e) { console.warn(e); er.textContent = e.say || oops(e) } finally { go.disabled = false; go.textContent = text } } }
+  const useCode = async () => {
+    const c = codeOf($('c-code').value); if (c.length < 8) throw { say: 'Escribe el código completo.' }
+    try { await cloud.join(c) } catch (e) { throw e.code === 'permission-denied' ? { say: 'Ese código no es correcto.' } : e }
+  }
+  const member = async () => { try { return await cloud.isMember() } catch (e) { throw e.code === 'permission-denied' ? { say: 'Falta publicar las reglas en Firebase.' } : e } }
+  if (step === 'in') return openEd(h('form', { onsubmit: e => e.preventDefault() }, head('Mi familia'),
+    h('div', { className: 'list' }, h('p', { className: 'soft', id: 'nube' }, cloudSay()), cloud.user()?.email && h('p', {}, cloud.user().email)),
+    cloud.state === 'error' && h('button', { type: 'button', className: 'btn main', onclick: () => { connect(); people() } }, 'Reintentar'),
+    h('button', { type: 'button', className: 'btn main', onclick: invite }, 'Invitar a alguien'),
+    h('p', { className: 'soft' }, 'Quien entre con el código ve y puede editar todos los perfiles, viajes, diarios y fotos.'),
+    h('button', { type: 'button', className: 'btn', onclick: async () => {
+      if (!confirm('¿Salir de la cuenta en este teléfono? Lo que ya está aquí se queda, pero deja de actualizarse.')) return
+      if (cloud.pending() && !confirm('Hay cambios que todavía no se suben a la nube. ¿Salir de todos modos?')) return
+      nube = null; localStorage.removeItem(NK); copyAll(); await cloud.leave().catch(() => {}); people()
+    } }, 'Salir de la cuenta')), back)
+  if (step === 'code') return openEd(h('form', { noValidate: true, onsubmit: run('Entrar', async () => { await useCode(); await enter() }) }, head('Código de la familia'), codeBox(), er, go), back)
+  const mail = box('c-mail', 'Correo', { type: 'email', autocomplete: 'email', autocapitalize: 'none', placeholder: 'tucorreo@ejemplo.com' }), pass = box('c-pass', 'Contraseña', { type: 'password', autocomplete: isNew ? 'new-password' : 'current-password' }, isNew && 'Crea una para esta app, de al menos 6 caracteres.')
+  openEd(h('form', { noValidate: true, onsubmit: run(isNew ? 'Crear cuenta' : 'Entrar', async () => {
+    const m = $('c-mail').value.trim(), p = $('c-pass').value; if (!m) throw { say: 'Escribe tu correo.' }; if (!p) throw { say: 'Escribe tu contraseña.' }
+    if (isNew && codeOf($('c-code').value).length < 8) throw { say: 'Escribe el código completo.' }
+    await (isNew ? cloud.signUp : cloud.signIn)(m, p)
+    if (!await member()) { if (!isNew) return family(first, 'code'); try { await useCode() } catch (e) { family(first, 'code'); $('ed').querySelector('.err').textContent = e.say || oops(e); return } }
+    await enter()
+  }) }, head('Mi familia'), h('p', { className: 'soft' }, 'Con una cuenta, todos ven los mismos perfiles, viajes y fotos, cada quien en su teléfono.'),
+    h('div', { className: 'seg', role: 'group', 'aria-label': 'Cuenta' }, [[true, 'Soy nuevo'], [false, 'Ya tengo cuenta']].map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(v === isNew), onclick: () => { const m = $('c-mail').value; family(first, 'form', v); $('c-mail').value = m } }, n))),
+    mail, pass, isNew && codeBox(), er, go,
+    !isNew && h('button', { type: 'button', className: 'btn', onclick: async () => { const m = $('c-mail').value.trim(); if (!m) return er.textContent = 'Escribe tu correo y vuelve a tocar.'; try { await cloud.reset(m); er.textContent = 'Si ese correo tiene cuenta, te llegará un mensaje para cambiar la contraseña. Revisa también el correo no deseado.' } catch (e) { er.textContent = oops(e) } } }, 'Olvidé mi contraseña'),
+    first && h('button', { type: 'button', className: 'btn', onclick: back }, 'Ahora no')), back)
+}
+async function invite() {
+  const text = `Te invito a ver y agregar los viajes de la familia.\n\n1. Abre este enlace en Safari: ${location.origin + location.pathname}\n2. Toca Compartir y luego “Agregar a inicio”.\n3. Abre la app desde el ícono, crea tu cuenta y escribe este código: ${codeShow(cloud.code)}`
+  if (!cloud.code) { await cloud.isMember().catch(() => {}); if (!cloud.code) return toast('No se pudo leer el código. Revisa tu conexión.'); return invite() }
+  try { if (navigator.share) return await navigator.share({ text }) } catch (e) { if (e.name === 'AbortError') return }
+  navigator.clipboard?.writeText(text).then(() => toast('Invitación copiada. Pégala en un mensaje.'), () => toast(`Código: ${codeShow(cloud.code)}`))
+}
+// Ya con acceso: la primera vez hay que decir qué perfil de la familia es el de este teléfono.
+async function enter() {
+  await cloud.listen(); link = Promise.resolve()
+  if (nube) { closeEd(); cloud.touch(); return toast('Listo, ya estás al día') }
+  const R = cloud.remote().perfiles, ids = Object.keys(R).sort()
+  if (!ids.length || prof.cur !== 'yo' && R[prof.cur]) return adopt(prof.cur)
+  const n = db.trips.length, later = () => { cloud.leave().catch(() => {}); people() }
+  openEd(h('form', { onsubmit: e => e.preventDefault() }, h('div', { className: 'head' }, h('h1', {}, '¿Quién eres?'), h('button', { type: 'button', className: 'x', 'aria-label': 'Cerrar', onclick: later }, icon('x'))),
+    h('p', { className: 'soft' }, `Elige tu perfil si ya está en la lista.${n ? ` Los ${n === 1 ? 'datos y el viaje' : `datos y los ${n} viajes`} de este teléfono se suman al que elijas.` : ''}`),
+    h('div', { className: 'list' }, ids.map(id => h('div', { className: 'person' }, h('button', { type: 'button', className: 'go', onclick: () => adopt(id) }, face(R[id]), h('span', {}, h('b', {}, nameOf(R[id]))))))),
+    h('button', { type: 'button', className: 'btn', onclick: () => adopt(prof.cur) }, 'No estoy en la lista')), later)
+}
+// Une lo de este teléfono con lo de la familia. Nada se borra: marcas y viajes se suman.
+function adopt(pick) {
+  const L = read(), R = cloud.remote(); if (!L) return toast('No se pudieron leer los datos de este teléfono.')
+  const P = cloud.project(R, new Set(Object.keys(R.perfiles))), to = {}, out = { perfiles: { ...P.perfiles }, viajes: { ...P.viajes } }, open = prof.cur
+  const fresh = id => id === 'yo' ? 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) : id
+  for (const [id, p] of Object.entries(L.perfiles)) {
+    const twin = R.perfiles[id] && id !== 'yo' ? id : p.name && Object.keys(R.perfiles).find(k => norm(R.perfiles[k].name) === norm(p.name))
+    to[id] = id === open ? (pick === open ? fresh(id) : pick) : twin || fresh(id)
+    out.perfiles[to[id]] = out.perfiles[to[id]] ? merge3(undefined, out.perfiles[to[id]], p) : p
+  }
+  for (const [id, t] of Object.entries(L.viajes)) { const x = { ...t, who: [...new Set(t.who.map(w => to[w]))].sort() }; out.viajes[id] = out.viajes[id] ? merge3(undefined, out.viajes[id], x) : x }
+  nube = { base: P, up: [] }; keepNube()
+  if (!write(out, to[open])) { nube = null; localStorage.removeItem(NK); return }
+  localStorage.removeItem(DRAFT); closeEd(); shut(); if (view === 'mapa') start(); toast('¡Listo! Todos ven la misma información.'); welcome()
+}
+// Primeras preguntas: nombre y dónde vive.
+const welcome = () => { if (!me().name) profile(me(), true); else if (!db.home && !db.asked) homePick() }
 let tt; function toast(m) { $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => $('toast').textContent = '', 4500) }
 function count() {
   if (!map) return
@@ -543,10 +678,13 @@ Promise.all([json('data/regiones.json'), json('data/paises.json'), recover().cat
   $('load').hidden = true; $('who').replaceChildren(who()); mirror(); count(); start()
   const d = get(DRAFT); if (d?.places) edit(null, null, d)
   const web = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone
-  if (!d?.places && !web && !me().name) profile(me(), true)
-  else if (!d?.places && !web && !db.home && !db.asked) homePick()
+  if (nube) connect()
+  if (!d?.places && !web) nube || localStorage.getItem(SK) ? welcome() : family(true)
   if (web) toast('Para tenerla como app: botón Compartir y “Agregar a inicio”. Hazlo antes de registrar viajes.')
 }).catch(e => { console.error(e); $('load').textContent = 'No se pudo cargar el mapa. Revisa tu conexión y vuelve a abrir la app.' })
 json('data/ciudades.json').then(j => { cities = j.c; cities.r = j.r }).catch(() => {})
+$('ed').addEventListener('close', () => cloud.touch())
+const again = () => { cloud.touch(); if (map && nube && !cloud.on && document.visibilityState === 'visible') connect(); const e = $('nube'); if (e) e.textContent = cloudSay() }
+addEventListener('online', again); addEventListener('offline', again); document.addEventListener('visibilitychange', again)
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {})
 }
